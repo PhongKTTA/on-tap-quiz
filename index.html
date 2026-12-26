@@ -1400,6 +1400,18 @@
       <!-- TAB: CONSOLE -->
       <div id="adminTabConsole" class="hidden">
         <div class="admin-section">
+          <div class="table-title" style="font-size:0.88rem; margin-bottom:6px;">🤖 Cấu hình Gemini API Key (Online — không lưu trong code)</div>
+          <p class="toggle-sub" style="margin-bottom:8px;">Key được lưu trực tiếp trên Firebase (<code>/config/geminiApiKey</code>), không còn hardcode trong <code>app.js</code>.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+            <input id="adminGeminiKeyInput" class="text-input" type="password" placeholder="Dán Gemini API key mới..." style="flex:1; min-width:210px;" autocomplete="off" />
+            <button id="adminGeminiKeyToggleBtn" class="btn-xs" type="button" title="Hiện / ẩn key">👁️</button>
+            <button id="adminGeminiKeySaveBtn" class="btn-primary" type="button" style="width:auto; padding:9px 14px;">💾 Lưu Online</button>
+            <button id="adminGeminiKeyCheckBtn" class="btn-secondary" type="button" style="width:auto; padding:9px 12px;">🔄 Kiểm tra</button>
+            <button id="adminGeminiKeyClearBtn" class="btn-xs danger" type="button">🗑️ Xoá key</button>
+          </div>
+          <div id="adminGeminiKeyStatus" class="toggle-sub" style="min-height:16px;"></div>
+        </div>
+        <div class="admin-section">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
             <div class="table-title" style="font-size:0.88rem; margin:0;">💻 Admin Console &amp; Console Log</div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
