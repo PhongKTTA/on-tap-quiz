@@ -4135,6 +4135,150 @@
       gap: 6px;
     }
 
+
+    /* ===================== v17.0: ADMIN LB TOASTS & DIRECT MESSAGES (DM) ===================== */
+    .admin-toast-stack {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 10060;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: min(360px, calc(100vw - 24px));
+      pointer-events: none;
+    }
+    .admin-toast {
+      pointer-events: auto;
+      background: var(--surface);
+      border: 1.5px solid #E5B94C;
+      border-left: 5px solid #E5B94C;
+      border-radius: 14px;
+      padding: 12px 14px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+      color: var(--text);
+      font-size: 0.85rem;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      animation: toastSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .admin-toast.reply {
+      border-color: var(--info-border);
+      border-left-color: var(--info);
+    }
+    .admin-toast.lb {
+      border-color: #E5B94C;
+      border-left-color: #F5B400;
+    }
+    .admin-toast-title {
+      font-weight: 800;
+      font-size: 0.88rem;
+      margin-bottom: 2px;
+      color: var(--text);
+    }
+    .admin-toast-body {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .admin-toast-close {
+      background: none;
+      border: none;
+      color: var(--text-light);
+      cursor: pointer;
+      font-size: 1rem;
+      line-height: 1;
+      padding: 2px 4px;
+      flex-shrink: 0;
+    }
+    .admin-toast-close:hover { color: var(--text); }
+    @keyframes toastSlideIn {
+      from { opacity: 0; transform: translateX(28px) scale(0.96); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+
+    .player-dm-banner {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10055;
+      width: min(520px, calc(100vw - 24px));
+      background: var(--surface);
+      border: 2px solid #E5B94C;
+      border-radius: 16px;
+      padding: 14px 16px;
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.32);
+      animation: dmDropIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    body.theme-tet .player-dm-banner {
+      background: linear-gradient(145deg, #FFFDF7, #FFF3DB);
+      border-color: #D49B1A;
+    }
+    body.theme-vip .player-dm-banner {
+      background: linear-gradient(145deg, #1B2030, #131722);
+      border-color: #E5B94C;
+    }
+    @keyframes dmDropIn {
+      from { opacity: 0; transform: translate(-50%, -18px) scale(0.96); }
+      to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+    .dm-banner-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .dm-banner-text {
+      font-size: 0.94rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 10px;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .dm-reply-form {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .dm-reply-form .text-input {
+      flex: 1;
+      padding: 8px 12px;
+      font-size: 0.86rem;
+    }
+    .dm-history-list {
+      max-height: 240px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .dm-thread {
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+    .dm-reply-item {
+      margin-top: 5px;
+      padding: 5px 8px;
+      border-left: 3px solid var(--info);
+      background: var(--surface-soft);
+      border-radius: 6px;
+      font-size: 0.8rem;
+    }
+    @media (max-width: 520px) {
+      .admin-toast-stack { top: 10px; right: 10px; }
+      .dm-reply-form { flex-direction: column; align-items: stretch; }
+    }
+
   </style>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -4144,6 +4288,22 @@
   <div class="tet-lanterns" aria-hidden="true">
     <div class="lantern left">🏮</div>
     <div class="lantern right">🏮</div>
+  </div>
+  <div id="adminToastStack" class="admin-toast-stack" aria-live="polite"></div>
+  <div id="playerDmBanner" class="player-dm-banner hidden" role="region" aria-label="Tin nhắn từ Admin">
+    <div class="dm-banner-head">
+      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <span class="vip-badge">👑 ADMIN</span>
+        <strong id="playerDmSender" style="font-size:0.86rem;">Tin nhắn từ Admin</strong>
+      </div>
+      <button id="playerDmCloseBtn" class="icon-btn" type="button" style="padding:2px 8px; min-height:auto;" aria-label="Đóng tin nhắn">✕</button>
+    </div>
+    <div id="playerDmText" class="dm-banner-text"></div>
+    <form id="playerDmReplyForm" class="dm-reply-form">
+      <input id="playerDmReplyInput" class="text-input" type="text" maxlength="250" placeholder="Nhập nội dung trả lời Admin..." />
+      <button id="playerDmReplyBtn" class="btn-primary" type="submit" style="width:auto; padding:8px 16px; font-size:0.85rem;">Gửi trả lời</button>
+    </form>
+    <div id="playerDmStatus" class="toggle-sub" style="margin-top:5px; min-height:14px;"></div>
   </div>
   <div class="app-shell">
     <header class="topbar">
@@ -5099,6 +5259,22 @@
 
       <!-- TAB: USERS -->
       <div id="adminTabUsers" class="hidden">
+        <div class="admin-section">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <div class="table-title" style="font-size:0.88rem; margin:0;">📨 Gửi tin nhắn riêng cho người chơi (DM)</div>
+            <div style="display:flex; gap:6px;">
+              <button id="adminDmRefreshBtn" class="btn-xs" type="button">↻ Làm mới</button>
+              <button id="adminDmClearBtn" class="btn-xs danger" type="button">🗑️ Xóa lịch sử</button>
+            </div>
+          </div>
+          <div class="admin-form-grid" style="margin-bottom:8px;">
+            <input id="adminDmTargetInput" class="text-input" type="text" maxlength="40" placeholder="Tên người chơi / @username / FP-..." />
+            <input id="adminDmTextInput" class="text-input" type="text" maxlength="300" placeholder="Nội dung tin nhắn (VD: Hello!)" />
+            <button id="adminDmSendBtn" class="btn-primary" type="button">📨 Gửi</button>
+          </div>
+          <div id="adminDmStatus" class="toggle-sub" style="min-height:16px;"></div>
+          <div id="adminDmHistoryList" class="dm-history-list"><div class="empty-filter" style="padding:10px;">Chưa có tin nhắn nào.</div></div>
+        </div>
         <div class="admin-section">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
             <div class="table-title" style="font-size:0.88rem; margin:0;">Tài khoản đã đăng kí</div>
@@ -11965,6 +12141,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
               '  unban <device|ip|user> <target>         - Gỡ ban thủ công\n' +
               '  bugs                        - Xem danh sách báo lỗi gần nhất\n' +
               '  announce <nội dung>         - Đăng thông báo toàn trang\n' +
+              '  dm <user/tên/FP> <nội dung> - Gửi tin nhắn riêng cho người chơi\n' +
               '  clearannounce               - Tắt thông báo toàn trang\n' +
               '  traffic                     - Xem số người đang online & lượt truy cập\n' +
               '  testvip <tên>               - Kiểm tra <tên> có nằm Top 1-3 (Free VIP) không\n' +
@@ -12061,6 +12238,17 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
             if (items.length === 0) { conPrint('info', 'Không có báo lỗi nào.'); return; }
             items.sort((a, b) => (a.priority === 'VIP' ? -1 : 1) - (b.priority === 'VIP' ? -1 : 1));
             items.slice(0, 15).forEach(b => conPrint(b.priority === 'VIP' ? 'warn' : 'info', `  [${b.priority || 'normal'}] ${b.reporter}: ${b.description}`));
+          } else if (cmd === 'dm') {
+            const dmTarget = arg1;
+            const dmMsg = parts.slice(2).join(' ').trim();
+            if (!dmTarget || !dmMsg) {
+              conPrint('err', 'Cú pháp: dm <username/tên/FP> <nội dung>');
+              return;
+            }
+            if (typeof sendAdminDm === 'function') {
+              await sendAdminDm(dmTarget, dmMsg);
+              conPrint('ok', `📨 Đã gửi DM tới "${dmTarget}": ${dmMsg}`);
+            }
           } else if (cmd === 'announce') {
             if (!rest) { conPrint('err', 'Cú pháp: announce <nội dung>'); return; }
             try { localStorage.setItem(STORAGE_KEY_ANNOUNCE, rest); } catch (_) {}
@@ -12561,6 +12749,431 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
         _prevShowScreenV16(name);
         if (typeof sendTrafficHeartbeat === 'function') sendTrafficHeartbeat();
       };
+
+      // ===================== v17.0: ADMIN LEADERBOARD ALERTS & DIRECT MESSAGES (DM + REPLY) =====================
+      const STORAGE_KEY_LOCAL_DMS = 'ls8_local_dms_v16';
+      const STORAGE_KEY_DM_DISMISSED = 'ls8_dm_dismissed_v16';
+      let _lbWatchSeeded = false;
+      const _lbWatchKnownKeys = new Set();
+      const _lbWatchBestRank = {};
+      let _dmWatchSeeded = false;
+      const _dmSeenReplies = new Set();
+      let _activeDmKey = null;
+      let _activeDmObj = null;
+
+      function showAdminToast(title, body, variant = 'lb') {
+        if (!currentUser || currentUser.role !== 'admin') return;
+        const stack = $('adminToastStack');
+        if (!stack) return;
+        while (stack.children.length >= 5) {
+          stack.removeChild(stack.firstChild);
+        }
+        const card = document.createElement('div');
+        card.className = `admin-toast ${variant}`;
+        const content = document.createElement('div');
+        content.style.flex = '1';
+        content.style.minWidth = '0';
+        const t = document.createElement('div');
+        t.className = 'admin-toast-title';
+        t.textContent = title;
+        const b = document.createElement('div');
+        b.className = 'admin-toast-body';
+        b.textContent = body;
+        content.appendChild(t);
+        content.appendChild(b);
+
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'admin-toast-close';
+        x.setAttribute('aria-label', 'Đóng');
+        x.textContent = '✕';
+        x.addEventListener('click', () => card.remove());
+
+        card.appendChild(content);
+        card.appendChild(x);
+        stack.appendChild(card);
+
+        setTimeout(() => {
+          if (card.parentNode) card.remove();
+        }, 8000);
+      }
+
+      // Admin-only real-time Leaderboard Change Watcher
+      async function pollLeaderboardChangesForAdmin() {
+        if (!currentUser || currentUser.role !== 'admin') return;
+        const endpoint = getFirebaseEndpoint();
+        if (!endpoint) return;
+        try {
+          const res = await fetch(endpoint, { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (!data || typeof data !== 'object') return;
+          const entriesWithKeys = Object.entries(data).map(([k, v]) => ({ key: k, entry: normalizeEntry(v) }));
+
+          if (!_lbWatchSeeded) {
+            entriesWithKeys.forEach(({ key, entry }) => _lbWatchKnownKeys.add(key));
+            // Seed current best rank per (subject|topic|name)
+            const groups = {};
+            entriesWithKeys.forEach(item => {
+              const gKey = `${item.entry.subject || 'su'}|${item.entry.topic || 'all'}`;
+              if (!groups[gKey]) groups[gKey] = [];
+              groups[gKey].push(item);
+            });
+            Object.entries(groups).forEach(([gKey, list]) => {
+              const sorted = sortEntries(list.map(x => x.entry));
+              const ranks = computeCompetitionRanks(sorted);
+              sorted.forEach((e, i) => {
+                const nm = normalizeMatchName(e.name);
+                const rKey = `${gKey}|${nm}`;
+                if (!_lbWatchBestRank[rKey] || ranks[i] < _lbWatchBestRank[rKey]) {
+                  _lbWatchBestRank[rKey] = ranks[i];
+                }
+              });
+            });
+            _lbWatchSeeded = true;
+            return;
+          }
+
+          const newItems = entriesWithKeys.filter(x => !_lbWatchKnownKeys.has(x.key));
+          if (newItems.length === 0) return;
+
+          // Group all entries to compute exact competition ranks
+          const groups = {};
+          entriesWithKeys.forEach(item => {
+            const gKey = `${item.entry.subject || 'su'}|${item.entry.topic || 'all'}`;
+            if (!groups[gKey]) groups[gKey] = [];
+            groups[gKey].push(item);
+          });
+
+          newItems.forEach(({ key, entry }) => {
+            _lbWatchKnownKeys.add(key);
+            const gKey = `${entry.subject || 'su'}|${entry.topic || 'all'}`;
+            const list = groups[gKey] || [];
+            const sorted = sortEntries(list.map(x => x.entry));
+            const ranks = computeCompetitionRanks(sorted);
+            const idx = sorted.findIndex(e => e.timestamp === entry.timestamp && e.name === entry.name && e.score === entry.score);
+            const rankNum = idx >= 0 ? ranks[idx] : sorted.length;
+            const sMeta = SUBJECT_CONFIG[entry.subject || 'su'] || SUBJECT_CONFIG.su;
+            const rKey = `${gKey}|${normalizeMatchName(entry.name)}`;
+            const prevRank = _lbWatchBestRank[rKey];
+            if (!prevRank || rankNum < prevRank) _lbWatchBestRank[rKey] = rankNum;
+
+            const changeNote = prevRank && prevRank !== rankNum
+              ? (rankNum < prevRank ? ` (tăng từ #${prevRank} → #${rankNum})` : ` (tốt nhất: #${prevRank})`)
+              : '';
+            const title = `🏆 ${entry.name} đạt hạng #${rankNum}${changeNote}`;
+            const body = `${entry.score}/${entry.total} · ${formatAvgTime(entry.avgTime)}s/câu · ${sMeta.icon} ${sMeta.label} (${entry.topic === 'all' ? 'Tất cả' : entry.topic})`;
+            showAdminToast(title, body, 'lb');
+            if (typeof adminLog === 'function') adminLog('ok', `[BXH] ${title} — ${body}`);
+            playTone(880, 0.12, 'sine', 0.05);
+          });
+        } catch (_) {}
+      }
+
+      // Direct Messages (Admin -> Player + Player Reply)
+      function getDismissedDmSet() {
+        try {
+          const arr = JSON.parse(localStorage.getItem(STORAGE_KEY_DM_DISMISSED) || '[]');
+          return new Set(Array.isArray(arr) ? arr : []);
+        } catch (_) { return new Set(); }
+      }
+
+      function addDismissedDm(key) {
+        const s = getDismissedDmSet();
+        s.add(key);
+        try { localStorage.setItem(STORAGE_KEY_DM_DISMISSED, JSON.stringify(Array.from(s).slice(-100))); } catch (_) {}
+      }
+
+      async function fetchAllDms() {
+        const base = getFirebaseBase();
+        let map = {};
+        if (base) {
+          try {
+            const res = await fetch(`${base}/direct_messages.json`, { cache: 'no-store' });
+            if (res.ok) map = (await res.json()) || {};
+          } catch (_) {}
+        }
+        try {
+          const local = JSON.parse(localStorage.getItem(STORAGE_KEY_LOCAL_DMS) || '{}') || {};
+          map = { ...local, ...map };
+        } catch (_) {}
+        return map;
+      }
+
+      async function sendAdminDm(target, text) {
+        const cleanTo = String(target || '').trim().slice(0, 40);
+        const cleanText = String(text || '').trim().slice(0, 300);
+        if (!cleanTo || !cleanText) return false;
+        const fromName = currentUser ? currentUser.displayName : 'Admin';
+        const payload = {
+          to: cleanTo,
+          from: fromName,
+          text: cleanText,
+          ts: { '.sv': 'timestamp' },
+          read: false
+        };
+        const base = getFirebaseBase();
+        let savedKey = 'dm_' + Date.now().toString(36);
+        if (base) {
+          const res = await fetch(`${base}/direct_messages.json`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (res.ok) {
+            const out = await res.json();
+            if (out && out.name) savedKey = out.name;
+          }
+        }
+        try {
+          const local = JSON.parse(localStorage.getItem(STORAGE_KEY_LOCAL_DMS) || '{}') || {};
+          local[savedKey] = { ...payload, ts: Date.now() };
+          localStorage.setItem(STORAGE_KEY_LOCAL_DMS, JSON.stringify(local));
+        } catch (_) {}
+        if (typeof adminLog === 'function') adminLog('ok', `[DM] Đã gửi tới "${cleanTo}": ${cleanText}`);
+        await renderAdminDmHistory();
+        return true;
+      }
+
+      async function renderAdminDmHistory() {
+        const box = $('adminDmHistoryList');
+        if (!box || !currentUser || currentUser.role !== 'admin') return;
+        const map = await fetchAllDms();
+        const entries = Object.entries(map || {}).filter(([, v]) => v && v.text);
+        entries.sort((a, b) => (Number(b[1].ts) || 0) - (Number(a[1].ts) || 0));
+        box.innerHTML = '';
+        if (entries.length === 0) {
+          box.innerHTML = '<div class="empty-filter" style="padding:10px;">Chưa có tin nhắn nào.</div>';
+          return;
+        }
+        entries.slice(0, 30).forEach(([k, dm]) => {
+          const card = document.createElement('div');
+          card.className = 'dm-thread';
+          const tStr = dm.ts ? new Date(dm.ts).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+          const head = document.createElement('div');
+          head.style.cssText = 'display:flex; justify-content:space-between; gap:6px; font-weight:700; margin-bottom:2px;';
+          const left = document.createElement('span');
+          left.textContent = `→ ${dm.to} ${dm.read ? '✓' : '• Chưa đọc'}`;
+          const right = document.createElement('span');
+          right.className = 'toggle-sub';
+          right.textContent = tStr;
+          head.appendChild(left);
+          head.appendChild(right);
+
+          const body = document.createElement('div');
+          body.textContent = dm.text;
+          card.appendChild(head);
+          card.appendChild(body);
+
+          if (dm.replies && typeof dm.replies === 'object') {
+            Object.values(dm.replies)
+              .sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0))
+              .forEach(rep => {
+                const rDiv = document.createElement('div');
+                rDiv.className = 'dm-reply-item';
+                const rt = rep.ts ? new Date(rep.ts).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
+                const rStrong = document.createElement('strong');
+                rStrong.textContent = `💬 ${rep.sender || dm.to}: `;
+                const rSpan = document.createElement('span');
+                rSpan.textContent = rep.text || '';
+                const rTime = document.createElement('span');
+                rTime.className = 'toggle-sub';
+                rTime.style.marginLeft = '6px';
+                rTime.textContent = rt;
+                rDiv.appendChild(rStrong);
+                rDiv.appendChild(rSpan);
+                rDiv.appendChild(rTime);
+                card.appendChild(rDiv);
+              });
+          }
+          box.appendChild(card);
+        });
+      }
+
+      function doesDmMatchMe(dm) {
+        if (!dm || !dm.to) return false;
+        const target = String(dm.to).trim().replace(/^@/, '').toLowerCase();
+        if (!target) return false;
+        const candidates = new Set();
+        if (currentUser) {
+          if (currentUser.username) candidates.add(String(currentUser.username).trim().toLowerCase());
+          if (currentUser.displayName) candidates.add(normalizeMatchName(currentUser.displayName));
+        }
+        if (playerNameInput && playerNameInput.value.trim()) {
+          candidates.add(normalizeMatchName(playerNameInput.value));
+        }
+        if (typeof getCookie === 'function') {
+          const cNm = getCookie('ls8_player_name');
+          if (cNm) candidates.add(normalizeMatchName(cNm));
+        }
+        const fp = (currentDeviceFp || (typeof computeDeviceFingerprint === 'function' ? computeDeviceFingerprint() : '')).toLowerCase();
+        if (fp) candidates.add(fp);
+        return candidates.has(target);
+      }
+
+      async function pollDirectMessages() {
+        const map = await fetchAllDms();
+        const entries = Object.entries(map || {}).filter(([, v]) => v && v.text);
+        const isAdm = Boolean(currentUser && currentUser.role === 'admin');
+
+        // 1. Admin Reply Watcher
+        if (isAdm) {
+          let hasNewReply = false;
+          entries.forEach(([dmKey, dm]) => {
+            if (!dm.replies || typeof dm.replies !== 'object') return;
+            Object.entries(dm.replies).forEach(([rKey, rep]) => {
+              const uid = `${dmKey}:${rKey}`;
+              if (!_dmWatchSeeded) {
+                _dmSeenReplies.add(uid);
+              } else if (!_dmSeenReplies.has(uid)) {
+                _dmSeenReplies.add(uid);
+                hasNewReply = true;
+                showAdminToast(`💬 Phản hồi từ ${rep.sender || dm.to}`, rep.text || '', 'reply');
+                if (typeof adminLog === 'function') adminLog('ok', `[DM REPLY] ${rep.sender || dm.to}: ${rep.text || ''}`);
+                playTone(760, 0.14, 'sine', 0.06);
+              }
+            });
+          });
+          _dmWatchSeeded = true;
+          if (hasNewReply) renderAdminDmHistory();
+        }
+
+        // 2. Player DM Receiver (works for both logged-in users & guests!)
+        const dismissed = getDismissedDmSet();
+        const banner = $('playerDmBanner');
+        if (!banner || !banner.classList.contains('hidden')) return;
+
+        const matching = entries
+          .filter(([k, dm]) => !dm.read && !dismissed.has(k) && doesDmMatchMe(dm))
+          .sort((a, b) => (Number(a[1].ts) || 0) - (Number(b[1].ts) || 0));
+
+        if (matching.length > 0) {
+          const [key, dm] = matching[0];
+          _activeDmKey = key;
+          _activeDmObj = dm;
+          $('playerDmSender').textContent = `Tin nhắn từ ${dm.from || 'Admin'}`;
+          $('playerDmText').textContent = dm.text || '';
+          $('playerDmReplyInput').value = '';
+          $('playerDmStatus').textContent = '';
+          banner.classList.remove('hidden');
+          playTone(680, 0.12, 'sine', 0.06);
+        }
+      }
+
+      if ($('adminDmSendBtn')) {
+        $('adminDmSendBtn').addEventListener('click', async () => {
+          const target = ($('adminDmTargetInput').value || '').trim();
+          const text = ($('adminDmTextInput').value || '').trim();
+          const st = $('adminDmStatus');
+          if (!target || !text) {
+            st.style.color = 'var(--danger)';
+            st.textContent = 'Vui lòng nhập người nhận và nội dung tin nhắn.';
+            return;
+          }
+          $('adminDmSendBtn').disabled = true;
+          try {
+            await sendAdminDm(target, text);
+            st.style.color = 'var(--correct)';
+            st.textContent = `✅ Đã gửi "${text}" tới ${target}`;
+            $('adminDmTextInput').value = '';
+          } catch (_) {
+            st.style.color = 'var(--danger)';
+            st.textContent = 'Lỗi khi gửi tin nhắn.';
+          } finally {
+            $('adminDmSendBtn').disabled = false;
+          }
+        });
+      }
+      if ($('adminDmRefreshBtn')) $('adminDmRefreshBtn').addEventListener('click', renderAdminDmHistory);
+      if ($('adminDmClearBtn')) {
+        $('adminDmClearBtn').addEventListener('click', async () => {
+          try { localStorage.removeItem(STORAGE_KEY_LOCAL_DMS); } catch (_) {}
+          const base = getFirebaseBase();
+          if (base) await fetch(`${base}/direct_messages.json`, { method: 'DELETE' }).catch(() => {});
+          renderAdminDmHistory();
+        });
+      }
+
+      if ($('playerDmCloseBtn')) {
+        $('playerDmCloseBtn').addEventListener('click', async () => {
+          $('playerDmBanner').classList.add('hidden');
+          if (_activeDmKey) {
+            addDismissedDm(_activeDmKey);
+            const base = getFirebaseBase();
+            if (base && !_activeDmKey.startsWith('dm_')) {
+              fetch(`${base}/direct_messages/${encodeURIComponent(_activeDmKey)}/read.json`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(true)
+              }).catch(() => {});
+            }
+          }
+          _activeDmKey = null;
+          _activeDmObj = null;
+        });
+      }
+
+      if ($('playerDmReplyForm')) {
+        $('playerDmReplyForm').addEventListener('submit', async e => {
+          e.preventDefault();
+          const txt = ($('playerDmReplyInput').value || '').trim();
+          const st = $('playerDmStatus');
+          if (!txt || !_activeDmKey) return;
+          const sender = currentUser
+            ? `${currentUser.displayName} (@${currentUser.username})`
+            : ((playerNameInput && playerNameInput.value.trim()) || (_activeDmObj && _activeDmObj.to) || 'Người chơi');
+          const replyPayload = {
+            sender: String(sender).slice(0, 42),
+            text: txt.slice(0, 250),
+            ts: { '.sv': 'timestamp' }
+          };
+          $('playerDmReplyBtn').disabled = true;
+          try {
+            const base = getFirebaseBase();
+            if (base && !_activeDmKey.startsWith('dm_')) {
+              await fetch(`${base}/direct_messages/${encodeURIComponent(_activeDmKey)}/replies.json`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(replyPayload)
+              });
+              await fetch(`${base}/direct_messages/${encodeURIComponent(_activeDmKey)}/read.json`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(true)
+              });
+            }
+            addDismissedDm(_activeDmKey);
+            st.style.color = 'var(--correct)';
+            st.textContent = '✅ Đã gửi phản hồi tới Admin!';
+            $('playerDmReplyInput').value = '';
+            setTimeout(() => {
+              $('playerDmBanner').classList.add('hidden');
+              _activeDmKey = null;
+              _activeDmObj = null;
+            }, 1400);
+          } catch (_) {
+            st.style.color = 'var(--danger)';
+            st.textContent = 'Không gửi được phản hồi, vui lòng thử lại.';
+          } finally {
+            $('playerDmReplyBtn').disabled = false;
+          }
+        });
+      }
+
+      // Hook DM history refresh into loadAdminData
+      const _prevLoadAdminV17 = loadAdminData;
+      loadAdminData = async function () {
+        await _prevLoadAdminV17();
+        await renderAdminDmHistory();
+      };
+
+      // Start background polling loops
+      setTimeout(() => {
+        pollLeaderboardChangesForAdmin();
+        pollDirectMessages();
+        setInterval(pollLeaderboardChangesForAdmin, 12000);
+        setInterval(pollDirectMessages, 8000);
+      }, 1500);
 
       // Init v14
       rebuildTopicPills();
