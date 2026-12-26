@@ -963,10 +963,87 @@
         }, 900);
       }
 
+      // ===================== v23.0: ANDROID EMULATOR (LDPLAYER/BLUESTACKS/NOX) & SIDE-TAB GUARD =====================
+      let _cachedEmuCheck = null;
+      function getWebGlRendererString() {
+        try {
+          const canvas = document.createElement('canvas');
+          const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+          if (!gl) return '';
+          const ext = gl.getExtension('WEBGL_debug_renderer_info');
+          if (!ext) return String(gl.getParameter(gl.RENDERER) || '');
+          const vendor = String(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) || '');
+          const renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+          return `${vendor} | ${renderer}`.trim();
+        } catch (_) { return ''; }
+      }
+
+      function detectAndroidEmulator() {
+        if (_cachedEmuCheck) return _cachedEmuCheck;
+        const ua = navigator.userAgent || '';
+        const platform = navigator.platform || '';
+        const isAndroid = /Android/i.test(ua);
+        const renderer = getWebGlRendererString();
+        const reasons = [];
+
+        // 1. Direct emulator tokens in User-Agent
+        if (/LDPlayer|BlueStacks|NoxPlayer|\bNox\b|MEmu|MuMu|Genymotion|vbox86|goldfish|ranchu|Android SDK built for x86|Droid4X|AndyOS|KoPlayer|RemixOS/i.test(ua)) {
+          reasons.push('User-Agent khớp trình giả lập Android');
+        }
+        // 2. Android UA running on x86/desktop platform
+        if (isAndroid && /x86|i686|i386|Win32|Win64|MacIntel/i.test(platform)) {
+          reasons.push(`Android nhưng nền tảng phần cứng là ${platform}`);
+        }
+        // 3. Android UA paired with software/desktop GPU renderer (LDPlayer/BlueStacks/Nox hallmark!)
+        if (isAndroid && renderer && /SwiftShader|llvmpipe|Software|VirtualBox|VMware|SVGA3D|Direct3D|Microsoft Basic|Bluestacks|LDPlayer|Nox|MEmu|MuMu|Genymotion|NVIDIA|GeForce|GTX|RTX|Radeon|\bAMD\b|Intel\(R\)|HD Graphics|UHD Graphics|Iris\b/i.test(renderer)) {
+          reasons.push(`GPU giả lập / PC trên Android (${renderer.slice(0, 60)})`);
+        }
+        // 4. Android UA with desktop pointer/hover and zero touch points
+        const hasFinePointer = (() => { try { return window.matchMedia('(pointer: fine)').matches; } catch (_) { return false; } })();
+        const hasHover = (() => { try { return window.matchMedia('(hover: hover)').matches; } catch (_) { return false; } })();
+        const touchPts = Number(navigator.maxTouchPoints || 0);
+        if (isAndroid && hasFinePointer && hasHover && touchPts === 0) {
+          reasons.push('Thiết bị Android nhưng chỉ có chuột PC (0 điểm chạm)');
+        }
+        // 5. Known LDPlayer / BlueStacks screen + software renderer fallback even if UA tries to hide Android
+        if (!isAndroid && renderer && /LDPlayer|BlueStacks|Nox|MEmu|MuMu|vbox86|Genymotion|Google SwiftShader/i.test(renderer)) {
+          reasons.push(`Trình kết xuất đồ họa giả lập (${renderer.slice(0, 60)})`);
+        }
+
+        _cachedEmuCheck = {
+          isEmulator: reasons.length > 0,
+          isAndroid,
+          renderer,
+          reasons
+        };
+        return _cachedEmuCheck;
+      }
+
+      // Catch moving cursor out to a side cheat tab/window during ranked quiz
+      let _acLeaveTimer = null;
+      document.addEventListener('mouseleave', () => {
+        if (!quizInProgress || !antiCheatEnabled || !MODE_CONFIG[selectedMode].ranked) return;
+        if (!acOverlay.classList.contains('hidden')) return;
+        if (_acLeaveTimer) clearTimeout(_acLeaveTimer);
+        _acLeaveTimer = setTimeout(() => {
+          _acLeaveTimer = null;
+          if (quizInProgress && antiCheatEnabled && MODE_CONFIG[selectedMode].ranked && acOverlay.classList.contains('hidden')) {
+            triggerViolation('Con trỏ rời khỏi cửa sổ thi quá 1,2s (nghi vấn mở tab/ứng dụng gian lận bên cạnh)');
+          }
+        }, 1200);
+      });
+      document.addEventListener('mouseenter', () => {
+        if (_acLeaveTimer) { clearTimeout(_acLeaveTimer); _acLeaveTimer = null; }
+      });
+
       function stopWatchdog() {
         if (watchdogInterval !== null) {
           clearInterval(watchdogInterval);
           watchdogInterval = null;
+        }
+        if (_acLeaveTimer) {
+          clearTimeout(_acLeaveTimer);
+          _acLeaveTimer = null;
         }
       }
 
@@ -1231,6 +1308,26 @@
           return;
         }
         playerNameInput.classList.remove('input-error');
+
+        // Block Android emulators (LDPlayer, BlueStacks, Nox, MEmu...) on ranked modes
+        const cfgPre = MODE_CONFIG[selectedMode];
+        if (cfgPre && cfgPre.ranked) {
+          const emu = detectAndroidEmulator();
+          if (emu.isEmulator) {
+            if (typeof adminLog === 'function') {
+              adminLog('err', `[QUIZ-AC] Chặn giả lập Android (${rawName}): ${emu.reasons.join(' | ')}`);
+            }
+            showModal(
+              'Không hỗ trợ giả lập Android! 🚫',
+              `Phát hiện thiết bị có dấu hiệu trình giả lập (LDPlayer / BlueStacks / Nox...): ${emu.reasons[0]}.\n\nĐể công bằng BXH online, vui lòng làm bài xếp hạng trên điện thoại/máy tính thật, hoặc chuyển sang chế độ 📖 Luyện tập!`,
+              '🛡️',
+              'Đã hiểu',
+              'danger',
+              null
+            );
+            return;
+          }
+        }
 
         const base = customList ? customList.slice() : getFilteredBank();
         if (base.length === 0) return;
@@ -6833,7 +6930,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
           name: String(name).slice(0, 42),
           role: currentUser ? (currentUser.role || 'user') : 'guest',
           vip: typeof isUserVip === 'function' ? isUserVip() : false,
-          device: getDeviceSummary(),
+          device: getDeviceSummary() + (typeof detectAndroidEmulator === 'function' && detectAndroidEmulator().isEmulator ? ' [GIẢ LẬP]' : ''),
           host: location.hostname || 'local',
           ip: currentPublicIp || '',
           screen: typeof getCurrentVisibleScreen === 'function' ? getCurrentVisibleScreen() : 'start',
