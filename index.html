@@ -676,7 +676,7 @@
         <button id="btnLaunchMillionaire" class="game-card" type="button">
           <div class="game-card-icon">💰</div>
           <div class="game-card-title">Ai là Triệu Phú</div>
-          <div class="game-card-desc">12 câu leo thang kiếm <strong>Xu game</strong> (tới 2.500+ Xu/lượt) để đổi VIP! Có 50/50 &amp; Đổi câu.</div>
+          <div class="game-card-desc">12 câu leo thang kiếm <strong>Xu game</strong> (tối đa ~600 Xu/lượt, giới hạn 1.200 Xu/ngày)! Có 50/50 &amp; Đổi câu.</div>
         </button>
 
         <button id="btnLaunchZombie" class="game-card" type="button">
@@ -694,7 +694,7 @@
         <button id="btnLaunchWheel" class="game-card vip-only" type="button">
           <div class="game-card-icon">🎡</div>
           <div class="game-card-title">Vòng Quay Hoàng Gia <span class="vip-badge">👑 VIP</span></div>
-          <div class="game-card-desc">Minigame độc quyền VIP: quay vòng quay may mắn trúng tới <strong>5.000 Xu</strong>!</div>
+          <div class="game-card-desc">Minigame độc quyền VIP: quay vòng quay may mắn trúng tới <strong>300 Xu</strong>!</div>
         </button>
 
         <button id="btnLaunchFlash" class="game-card" type="button">
@@ -712,7 +712,7 @@
         <button id="btnLaunchSlots" class="game-card vip-only" type="button">
           <div class="game-card-icon">🎰</div>
           <div class="game-card-title">Máy Xèng Phát Lộc <span class="vip-badge">👑 VIP</span></div>
-          <div class="game-card-desc">Minigame VIP: quay 3 cuộn biểu tượng Tết (150 Xu/lượt), trúng 2–3 hình giống nhau nhận thưởng lớn!</div>
+          <div class="game-card-desc">Minigame VIP: quay 3 cuộn biểu tượng Tết (150 Xu/lượt), trúng 2 hình hoàn 100 Xu, 3 hình trúng 220–450 Xu!</div>
         </button>
 
         <button id="btnLaunchTD" class="game-card" type="button" style="border-color: var(--correct-border);">
@@ -903,7 +903,7 @@
       <div class="table-header-row" style="margin-bottom: 10px;">
         <div>
           <span class="q-counter">🎰 Máy Xèng Phát Lộc <span class="vip-badge">VIP</span></span>
-          <div class="toggle-sub">150 Xu/lượt · 2 hình giống hoàn 150–250 Xu · 3 hình giống trúng 600–1.500 Xu!</div>
+          <div class="toggle-sub">150 Xu/lượt · 2 hình giống nhận 100 Xu · 3 hình giống trúng 220–450 Xu!</div>
         </div>
         <button id="slotsQuitBtn" class="icon-btn" type="button">← Mini-Game</button>
       </div>
@@ -1316,6 +1316,17 @@
             <button id="adminManualBanBtn" class="btn-primary" type="button" style="background:var(--danger); border:none;">⛔ Ban ngay</button>
           </div>
           <div id="adminManualBanMsg" class="toggle-sub" style="min-height:16px;"></div>
+        </div>
+        <div class="admin-section">
+          <div class="table-title" style="font-size:0.88rem; margin-bottom:8px;">🔍 Dò IP — Xem các tên đã sử dụng</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+            <input id="adminIpLookupInput" class="text-input" type="text" placeholder="Nhập địa chỉ IP (VD: 113.160.x.x)..." style="flex:1; min-width:200px;" />
+            <button id="adminIpLookupBtn" class="btn-primary" type="button" style="width:auto; padding:9px 16px;">🔍 Dò tên</button>
+            <button id="adminIpListAllBtn" class="btn-secondary" type="button" style="width:auto; padding:9px 14px;">📋 Danh sách IP</button>
+          </div>
+          <div id="adminIpLookupStatus" class="toggle-sub" style="min-height:16px; margin-bottom:6px;"></div>
+          <div id="adminIpKnownList" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;"></div>
+          <div id="adminIpLookupResults"></div>
         </div>
         <div class="admin-section">
           <div class="table-title" style="font-size:0.88rem; margin-bottom:8px;">Thiết bị (Fingerprint) &amp; IP đang bị Ban</div>

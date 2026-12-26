@@ -853,7 +853,8 @@
         lastViolationAt = now;
 
         violations = fatal ? MAX_VIOLATIONS : violations + 1;
-        violationLog.push(reason);
+        violationLog.push(`[${new Date().toLocaleTimeString('vi-VN')}] ${reason}`);
+        if (typeof adminLog === 'function') adminLog('warn', `[QUIZ-AC] ${reason} (${violations}/${MAX_VIOLATIONS})`);
         updateShieldBadge();
         playTone(190, 0.28, 'sawtooth', 0.08);
         acDesc.style.whiteSpace = 'normal';
@@ -920,11 +921,30 @@
           lastWatchPerf = nowPerf;
           lastWatchWall = nowWall;
 
-          // Cheat Engine speedhack detection
-          if (dWall >= 450 && dPerf >= 50) {
+          // Cheat Engine speedhack / clock rollback detection
+          if (dPerf < -5) {
+            triggerViolation('Đồng hồ hiệu năng bị tua ngược (nghi vấn can thiệp thời gian)', true);
+          } else if (dWall >= 450 && dPerf >= 50) {
             const ratio = dPerf / dWall;
             if (ratio < 0.52 || ratio > 1.85) {
               triggerViolation('Tốc độ đồng hồ hệ thống bất thường (nghi vấn speedhack)');
+            }
+          }
+
+          // Automated browser / webdriver / iframe overlay detection
+          if (MODE_CONFIG[selectedMode].ranked) {
+            if (navigator.webdriver) {
+              triggerViolation('Phát hiện trình duyệt tự động (WebDriver / Bot)', true);
+              return;
+            }
+            try {
+              if (window.top !== window.self) {
+                triggerViolation('Không được nhúng bài thi trong khung iframe ngoài', true);
+                return;
+              }
+            } catch (_) {
+              triggerViolation('Không được chạy bài thi trong iframe bị giới hạn', true);
+              return;
             }
           }
 
@@ -935,6 +955,10 @@
             if (widthDiff > 220 || heightDiff > 260) {
               triggerViolation('Phát hiện mở công cụ nhà phát triển (DevTools)');
             }
+          }
+          // Breakpoint / JS pause detection (only when tab stayed focused)
+          if (MODE_CONFIG[selectedMode].ranked && document.hasFocus() && !document.hidden && dWall > 2600 && dPerf > 2400 && acOverlay.classList.contains('hidden')) {
+            triggerViolation('Tiến trình bài thi bị tạm dừng bất thường (nghi vấn debugger/freeze)');
           }
         }, 900);
       }
@@ -972,13 +996,37 @@
         }
       });
 
-      ['copy', 'cut', 'paste'].forEach(evt => {
+      ['copy', 'cut', 'paste', 'selectstart', 'dragstart'].forEach(evt => {
         document.addEventListener(evt, e => {
           if (quizInProgress && antiCheatEnabled) {
             e.preventDefault();
-            triggerViolation('Sao chép hoặc dán nội dung trong lúc thi');
+            if (evt === 'copy' || evt === 'cut' || evt === 'paste') {
+              triggerViolation('Sao chép hoặc dán nội dung trong lúc thi');
+            }
           }
         });
+      });
+
+      // Detect suspicious sudden split-screen resize during ranked quiz (desktop)
+      let _acStartWinW = 0;
+      let _acStartWinH = 0;
+      let _acLastResizeCheck = 0;
+      window.addEventListener('resize', () => {
+        if (!quizInProgress || !antiCheatEnabled || !MODE_CONFIG[selectedMode].ranked) return;
+        const now = _nativeDateNow();
+        if (now - _acLastResizeCheck < 1500) return;
+        _acLastResizeCheck = now;
+        if (_acStartWinW >= 950 && window.innerWidth < _acStartWinW * 0.62) {
+          triggerViolation('Thu nhỏ cửa sổ đột ngột (nghi vấn chia đôi màn hình tra cứu)');
+        } else if (_acStartWinH >= 600 && window.innerHeight < _acStartWinH * 0.58) {
+          triggerViolation('Thu gọn chiều cao cửa sổ đột ngột khi đang thi');
+        }
+      });
+
+      document.addEventListener('keyup', e => {
+        if (quizInProgress && antiCheatEnabled && e.key === 'PrintScreen') {
+          triggerViolation('Phát hiện phím chụp màn hình (PrintScreen) khi đang thi');
+        }
       });
 
       document.addEventListener('keydown', e => {
@@ -991,8 +1039,10 @@
           const k = e.key.toLowerCase();
           if (
             e.key === 'F12' ||
-            (e.ctrlKey && e.shiftKey && ['i', 'j', 'c', 'k'].includes(k)) ||
+            e.key === 'PrintScreen' ||
+            (e.ctrlKey && e.shiftKey && ['i', 'j', 'c', 'k', 's'].includes(k)) ||
             (e.metaKey && e.altKey && ['i', 'j', 'c'].includes(k)) ||
+            (e.ctrlKey && ['p', 's'].includes(k)) ||
             (e.ctrlKey && ['u', 's', 'p', 'c'].includes(k))
           ) {
             e.preventDefault();
@@ -1218,6 +1268,8 @@
 
         updateShieldBadge();
         showScreen('quiz');
+        _acStartWinW = window.innerWidth;
+        _acStartWinH = window.innerHeight;
         if (antiCheatEnabled) startWatchdog();
         renderQuestion();
       }
@@ -3835,54 +3887,257 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
       window.__lbSubjectFilter = 'su';
       window.__vipCustomTimeSec = 0;
 
-      let gameCoins = 0;
+      // ===================== v22.0: ANTI-MEMORY-SCAN VAULT & REBALANCED ECONOMY =====================
+      const ECONOMY_DAILY_CAP = 1200; // Giới hạn kiếm Xu tối đa/ngày để ổn định kinh tế
+      const STORAGE_KEY_ECO_LEDGER = 'ls8_eco_ledger_v22';
+      const STORAGE_KEY_COINS_SIG = 'ls8_coins_sig_v22';
+      const _ECO_SOURCE_RULES = Object.freeze({
+        mil:      { max: 600, cooldownMs: 4000 },
+        zombie:   { max: 180, cooldownMs: 4000 },
+        flash:    { max: 120, cooldownMs: 4000 },
+        tf:       { max: 110, cooldownMs: 3000 },
+        lixi:     { max: 200, cooldownMs: 800  },
+        wheel:    { max: 300, cooldownMs: 2000 },
+        slots:    { max: 450, cooldownMs: 1200 },
+        td:       { max: 260, cooldownMs: 6000 },
+        memory:   { max: 120, cooldownMs: 5000 },
+        scramble: { max: 140, cooldownMs: 4000 },
+        boss:     { max: 120, cooldownMs: 2500 },
+        catch:    { max: 12,  cooldownMs: 350  },
+        game:     { max: 200, cooldownMs: 1500 },
+        refund:   { max: 10000, cooldownMs: 0, bypassDaily: true },
+        admin:    { max: 1000000, cooldownMs: 0, bypassDaily: true }
+      });
+
+      function _rand32() {
+        try {
+          if (window.crypto && window.crypto.getRandomValues) {
+            const arr = new Uint32Array(1);
+            window.crypto.getRandomValues(arr);
+            return arr[0] >>> 0;
+          }
+        } catch (_) {}
+        return ((Math.random() * 0xFFFFFFFF) >>> 0) ^ (Date.now() >>> 0);
+      }
+
+      const _VAULT_PEPPER = (_rand32().toString(36) + _rand32().toString(36));
+      function _vaultMac(val, kA, kB, nonce) {
+        return simpleHash(`v22:${_VAULT_PEPPER}:${val}:${kA}:${kB}:${nonce}`);
+      }
+      function createSecureIntVault(name, initial = 0) {
+        let _kA = _rand32(), _kB = _rand32(), _sA = _rand32() & 0xFFFF, _sB = _rand32() & 0xFFFF;
+        let _nonce = 1;
+        let _encA = 0, _encB = 0, _mac = '';
+        let _trustedBackup = 0;
+
+        function _encode(v) {
+          const clean = Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+          _kA = _rand32();
+          _kB = _rand32();
+          _sA = _rand32() & 0xFFFF;
+          _sB = _rand32() & 0xFFFF;
+          _nonce = (_nonce + 1) >>> 0;
+          _encA = ((clean ^ _kA) + _sA) | 0;
+          _encB = ((clean ^ _kB) - _sB) | 0;
+          _mac = _vaultMac(clean, _kA, _kB, _nonce);
+          _trustedBackup = clean;
+          return clean;
+        }
+        function _decode() {
+          const vA = (((_encA - _sA) | 0) ^ _kA) >>> 0;
+          const vB = (((_encB + _sB) | 0) ^ _kB) >>> 0;
+          const expected = _vaultMac(vA, _kA, _kB, _nonce);
+          if (vA !== vB || expected !== _mac) {
+            if (typeof adminLog === 'function') adminLog('err', `[ANTI-CHEAT] Phát hiện can thiệp bộ nhớ (${name})!`);
+            _encode(_trustedBackup);
+            return { value: _trustedBackup, tampered: true };
+          }
+          // Re-mask on every read so memory scanners can't track static address values
+          _encode(vA);
+          return { value: vA, tampered: false };
+        }
+        _encode(initial);
+        return Object.freeze({
+          get() { return _decode().value; },
+          set(v) { return _encode(v); },
+          verify() { return !_decode().tampered; }
+        });
+      }
+
+      const _coinsVault = createSecureIntVault('coins', 0);
+      const _ecoLastSourceTs = {};
+      let _ecoRunCatchEarned = 0;
+      let gameCoins = 0; // chỉ dùng hiển thị UI, không dùng làm nguồn dữ liệu gốc
       let isTop3Vip = false;
       let currentThemePref = 'tet'; // 'tet' | 'vip'
       let lastBugReportTs = 0;
       let lastVipChatTs = 0;
-      const MIL_COIN_REWARDS = [100, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1500, 2500];
+      // Bảng thưởng Ai là Triệu Phú đã cân bằng: tối đa 597 Xu / lượt 12 câu (trước đây 8.300 Xu!)
+      const MIL_COIN_REWARDS = [10, 12, 15, 20, 25, 30, 40, 50, 65, 80, 100, 150];
+
+      function _signCoins(val) {
+        const uid = (currentUser && currentUser.username) ? currentUser.username : 'guest';
+        return simpleHash(`ls8_c22:${uid}:${Math.max(0, Math.floor(Number(val) || 0))}`);
+      }
+      function _getEcoToday() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+      function readEcoLedger() {
+        const today = _getEcoToday();
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_ECO_LEDGER) || '{}');
+          if (raw && raw.day === today && typeof raw.earned === 'number') {
+            const sig = simpleHash(`eco22:${raw.day}:${raw.earned}`);
+            if (raw.sig === sig) return raw;
+          }
+        } catch (_) {}
+        return { day: today, earned: 0, sig: simpleHash(`eco22:${today}:0`) };
+      }
+      function writeEcoLedger(earned) {
+        const day = _getEcoToday();
+        const clean = Math.max(0, Math.min(ECONOMY_DAILY_CAP, Math.floor(earned)));
+        const obj = { day, earned: clean, sig: simpleHash(`eco22:${day}:${clean}`) };
+        try { localStorage.setItem(STORAGE_KEY_ECO_LEDGER, JSON.stringify(obj)); } catch (_) {}
+        return obj;
+      }
+
+      let _coinsBootstrapped = false;
+      function _bootstrapCoinsOnce() {
+        if (_coinsBootstrapped) return;
+        _coinsBootstrapped = true;
+        let initial = 0;
+        if (currentUser && typeof currentUser.coins === 'number' && Number.isFinite(currentUser.coins)) {
+          initial = Math.max(0, Math.floor(currentUser.coins));
+        } else {
+          try {
+            const rawLocal = localStorage.getItem(STORAGE_KEY_COINS);
+            const sigLocal = localStorage.getItem(STORAGE_KEY_COINS_SIG);
+            const rawCookie = (typeof getCookie === 'function' ? getCookie('ls8_coins') : '');
+            const parsed = Math.max(0, parseInt(rawLocal || rawCookie || '0', 10) || 0);
+            if (rawLocal !== null && sigLocal && sigLocal !== _signCoins(parsed)) {
+              if (typeof adminLog === 'function') adminLog('err', '[ANTI-CHEAT] Phát hiện sửa localStorage Xu trái phép -> đặt lại về 0.');
+              initial = 0;
+            } else {
+              initial = parsed;
+            }
+          } catch (_) { initial = 0; }
+        }
+        _coinsVault.set(initial);
+        gameCoins = initial;
+      }
 
       function readCoins() {
         try {
-          if (currentUser && typeof currentUser.coins === 'number') return currentUser.coins;
-          const _cRaw = (typeof getCookie === 'function' ? getCookie('ls8_coins') : '') || localStorage.getItem(STORAGE_KEY_COINS) || '0';
-          return Math.max(0, parseInt(_cRaw, 10) || 0);
+          if (!_coinsBootstrapped) _bootstrapCoinsOnce();
+          return _coinsVault.get();
         } catch (_) { return 0; }
       }
 
-      async function saveCoins(amount) {
-        gameCoins = Math.max(0, Math.floor(Number(amount) || 0));
-        try { localStorage.setItem(STORAGE_KEY_COINS, String(gameCoins)); } catch (_) {}
-        if (typeof setCookie === 'function') setCookie('ls8_coins', String(gameCoins), 365);
+      async function saveCoins(amount, meta = {}) {
+        if (!_coinsBootstrapped) _bootstrapCoinsOnce();
+        const clean = Number.isFinite(Number(amount)) ? Math.max(0, Math.min(5000000, Math.floor(Number(amount)))) : readCoins();
+        _coinsVault.set(clean);
+        gameCoins = clean;
+        const sig = _signCoins(clean);
+        try {
+          localStorage.setItem(STORAGE_KEY_COINS, String(clean));
+          localStorage.setItem(STORAGE_KEY_COINS_SIG, sig);
+        } catch (_) {}
+        if (typeof setCookie === 'function') setCookie('ls8_coins', String(clean), 365);
         if (currentUser) {
-          currentUser.coins = gameCoins;
+          currentUser.coins = clean;
           try { localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(currentUser)); } catch (_) {}
           const base = getFirebaseBase();
           if (base && currentUser.username) {
             fetch(`${base}/users/${encodeURIComponent(currentUser.username)}/coins.json`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(gameCoins)
+              body: JSON.stringify(clean)
             }).catch(() => {});
           }
         }
         updateCoinsUI();
+        return clean;
       }
 
-      async function addCoins(delta) {
-        await saveCoins(readCoins() + delta);
+      async function addCoins(delta, source = 'game') {
+        const d = Math.floor(Number(delta));
+        if (!Number.isFinite(d) || d <= 0) return 0;
+        const rule = _ECO_SOURCE_RULES[source] || _ECO_SOURCE_RULES.game;
+        const now = Date.now();
+        if (rule.cooldownMs > 0) {
+          const prevTs = _ecoLastSourceTs[source] || 0;
+          if (now - prevTs < rule.cooldownMs) {
+            if (typeof adminLog === 'function') adminLog('warn', `[ANTI-CHEAT] Chặn spam Xu quá nhanh (${source}: +${d})`);
+            return 0;
+          }
+        }
+        let grant = Math.min(d, rule.max);
+        if (!rule.bypassDaily) {
+          const led = readEcoLedger();
+          const remain = Math.max(0, ECONOMY_DAILY_CAP - led.earned);
+          if (remain <= 0) {
+            if (typeof adminLog === 'function') adminLog('info', `[ECO] Đã đạt giới hạn ${ECONOMY_DAILY_CAP} Xu/ngày.`);
+            return 0;
+          }
+          grant = Math.min(grant, remain);
+          writeEcoLedger(led.earned + grant);
+        }
+        _ecoLastSourceTs[source] = now;
+        await saveCoins(readCoins() + grant, { source });
+        return grant;
       }
+
+      // Chặn can thiệp localStorage Xu từ DevTools / tab khác
+      window.addEventListener('storage', e => {
+        if (e.key === STORAGE_KEY_COINS || e.key === STORAGE_KEY_COINS_SIG) {
+          const trusted = readCoins();
+          const extRaw = parseInt(localStorage.getItem(STORAGE_KEY_COINS) || '0', 10) || 0;
+          const extSig = localStorage.getItem(STORAGE_KEY_COINS_SIG) || '';
+          if (extRaw !== trusted || extSig !== _signCoins(extRaw)) {
+            if (typeof adminLog === 'function') adminLog('err', '[ANTI-CHEAT] Chặn sửa Xu qua localStorage!');
+            try {
+              localStorage.setItem(STORAGE_KEY_COINS, String(trusted));
+              localStorage.setItem(STORAGE_KEY_COINS_SIG, _signCoins(trusted));
+            } catch (_) {}
+          }
+        }
+      });
+
+      // Watchdog định kỳ kiểm tra toàn vẹn Vault & Storage mỗi 3.5 giây
+      setInterval(() => {
+        if (!_coinsBootstrapped) return;
+        const ok = _coinsVault.verify();
+        if (!ok) {
+          const safe = _coinsVault.get();
+          saveCoins(safe, { source: 'watchdog' });
+          return;
+        }
+        try {
+          const trusted = _coinsVault.get();
+          const rawLocal = localStorage.getItem(STORAGE_KEY_COINS);
+          const sigLocal = localStorage.getItem(STORAGE_KEY_COINS_SIG);
+          if (rawLocal !== null && (parseInt(rawLocal, 10) !== trusted || sigLocal !== _signCoins(trusted))) {
+            localStorage.setItem(STORAGE_KEY_COINS, String(trusted));
+            localStorage.setItem(STORAGE_KEY_COINS_SIG, _signCoins(trusted));
+            if (typeof adminLog === 'function') adminLog('warn', '[ANTI-CHEAT] Đã tự động khôi phục Xu bị sửa từ bên ngoài.');
+          }
+        } catch (_) {}
+      }, 3500);
 
       function updateCoinsUI() {
-        gameCoins = readCoins();
+        const displayCoins = readCoins();
+        gameCoins = displayCoins;
+        const led = readEcoLedger();
         const hc = $('headerCoinPill');
-        if (hc) hc.innerHTML = `<span class="xu-ic"></span> ${gameCoins.toLocaleString('vi-VN')}`;
+        if (hc) hc.innerHTML = `<span class="xu-ic"></span> ${displayCoins.toLocaleString('vi-VN')}`;
         const gc = $('gamesCoinBadge');
-        if (gc) gc.innerHTML = `<span class="xu-ic"></span> ${gameCoins.toLocaleString('vi-VN')} Xu`;
+        if (gc) gc.innerHTML = `<span class="xu-ic"></span> ${displayCoins.toLocaleString('vi-VN')} Xu · Hôm nay ${led.earned}/${ECONOMY_DAILY_CAP}`;
         const vc = $('vipCoinDisplay');
-        if (vc) vc.innerHTML = `<span class="xu-ic"></span> ${gameCoins.toLocaleString('vi-VN')} / 10.000 Xu`;
+        if (vc) vc.innerHTML = `<span class="xu-ic"></span> ${displayCoins.toLocaleString('vi-VN')} / 10.000 Xu`;
         const sc = $('shopCoinDisplay');
-        if (sc) sc.innerHTML = `<span class="xu-ic"></span> ${gameCoins.toLocaleString('vi-VN')} Xu`;
+        if (sc) sc.innerHTML = `<span class="xu-ic"></span> ${displayCoins.toLocaleString('vi-VN')} Xu`;
       }
 
       function isPermanentVip() {
@@ -5081,7 +5336,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
 
       function renderMilQuestion() {
         if (milStep >= 12) {
-          addCoins(milEarned);
+          addCoins(milEarned, 'mil');
           showModal('TRIỆU PHÚ ĐẠI THẮNG! 👑', `Xuất sắc vượt qua 12 câu và mang về +${milEarned.toLocaleString('vi-VN')} Xu game!`, '💰', 'Chơi lại', 'info', startMilGame);
           return;
         }
@@ -5121,11 +5376,11 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
               milStep += 1;
               setTimeout(renderMilQuestion, 850);
             } else {
-              const safeKeep = Math.floor(milEarned * 0.4);
-              if (safeKeep > 0) addCoins(safeKeep);
+              const safeKeep = Math.floor(milEarned * 0.35);
+              if (safeKeep > 0) addCoins(safeKeep, 'mil');
               playTone(210, 0.25, 'sawtooth', 0.08);
               setTimeout(() => {
-                showModal('Dừng cuộc chơi!', `Đáp án đúng là ${KEYS[milCurrentQ.correct]}. Bạn vẫn giữ được 40% số Xu: +${safeKeep.toLocaleString('vi-VN')} Xu.`, '💸', 'Chơi lại', 'danger', startMilGame);
+                showModal('Dừng cuộc chơi!', `Đáp án đúng là ${KEYS[milCurrentQ.correct]}. Bạn vẫn giữ được 35% số Xu: +${safeKeep.toLocaleString('vi-VN')} Xu.`, '💸', 'Chơi lại', 'danger', startMilGame);
               }, 550);
             }
           });
@@ -5147,7 +5402,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
           if (milEarned <= 0) return;
           const keep = milEarned;
           milEarned = 0;
-          addCoins(keep);
+          addCoins(keep, 'mil');
           showModal('Đã chốt thưởng! 💰', `Bạn nhận trọn +${keep.toLocaleString('vi-VN')} Xu game vào ví!`, '🎉', 'Quay lại Mini-Game', 'info', openGamesHub);
         });
       }
@@ -5201,8 +5456,8 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
       function spawnZombieWave() {
         if (zHp <= 0) {
           stopAllMiniGames();
-          const reward = Math.min(800, zScore * 25);
-          if (reward > 0) addCoins(reward);
+          const reward = Math.min(180, zScore * 8);
+          if (reward > 0) addCoins(reward, 'zombie');
           showModal('Rào chắn sụp đổ! 🧟', `Bạn hạ gục ${zScore} Zombie (Wave ${zWave}) và nhận +${reward.toLocaleString('vi-VN')} Xu game!`, '💥', 'Chơi lại', 'danger', startZombieGame);
           return;
         }
@@ -5568,7 +5823,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
                 if (i === q.correct) {
                   if (reward > 0) {
                     targetBtn.innerHTML = `<span class="xu-ic lg"></span><strong>+${reward} Xu</strong>`;
-                    addCoins(reward);
+                    addCoins(reward, 'lixi');
                     $('lixiFeedback').textContent = `✅ Đúng rồi! Bạn nhận +${reward} Xu!`;
                     $('lixiFeedback').className = 'feedback-text ok';
                     playTone(840, 0.14, 'sine', 0.08);
@@ -5601,14 +5856,14 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
       const wheelCanvas = $('wheelCanvas');
       const wCtx = wheelCanvas ? wheelCanvas.getContext('2d') : null;
       const WHEEL_SLICES = [
-        { label: '200 Xu', val: 200, color: '#C62828' },
-        { label: '500 Xu', val: 500, color: '#E5B94C' },
-        { label: '300 Xu', val: 300, color: '#8E0000' },
-        { label: '1000 Xu', val: 1000, color: '#F5C542' },
-        { label: '400 Xu', val: 400, color: '#AD1457' },
-        { label: '2000 Xu', val: 2000, color: '#D49B1A' },
-        { label: '150 Xu', val: 150, color: '#B71C1C' },
-        { label: '5000 Xu', val: 5000, color: '#1A237E' }
+        { label: '25 Xu', val: 25, color: '#C62828' },
+        { label: '40 Xu', val: 40, color: '#E5B94C' },
+        { label: '55 Xu', val: 55, color: '#8E0000' },
+        { label: '80 Xu', val: 80, color: '#F5C542' },
+        { label: '100 Xu', val: 100, color: '#AD1457' },
+        { label: '150 Xu', val: 150, color: '#D49B1A' },
+        { label: '30 Xu', val: 30, color: '#B71C1C' },
+        { label: '300 Xu', val: 300, color: '#1A237E' }
       ];
       let wheelAngle = 0, wheelSpinning = false, wheelSpins = 1;
 
@@ -5681,7 +5936,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
               const norm = ((-wheelAngle - Math.PI / 2) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
               const idx = Math.floor(norm / ((Math.PI * 2) / WHEEL_SLICES.length)) % WHEEL_SLICES.length;
               const won = WHEEL_SLICES[idx];
-              addCoins(won.val);
+              addCoins(won.val, 'wheel');
               playTone(880, 0.2, 'sine', 0.09);
               $('wheelFeedback').textContent = `🎉 Chúc mừng! Vòng quay dừng ở ${won.label}! (+${won.val.toLocaleString('vi-VN')} Xu)`;
               $('wheelFeedback').className = 'feedback-text ok';
@@ -6039,8 +6294,8 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
           $('flashTimePill').textContent = `⏱ ${flashTimeLeft.toFixed(1)}s`;
           if (flashTimeLeft <= 0) {
             stopAllMiniGames();
-            const reward = Math.min(450, flashScore * 20);
-            if (reward > 0) addCoins(reward);
+            const reward = Math.min(120, flashScore * 6);
+            if (reward > 0) addCoins(reward, 'flash');
             showModal('Hết giờ! ⚡', `Bạn trả lời đúng ${flashScore} câu trong 30 giây và nhận +${reward.toLocaleString('vi-VN')} Xu!`, '🏁', 'Chơi lại', 'info', startFlashGame);
           }
         }, 100);
@@ -6051,8 +6306,8 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
       // --- TRUE / FALSE ---
       function renderTFQuestion() {
         if (tfLives <= 0) {
-          const reward = Math.min(400, tfScore * 20);
-          if (reward > 0) addCoins(reward);
+          const reward = Math.min(110, tfScore * 6);
+          if (reward > 0) addCoins(reward, 'tf');
           showModal('Hết mạng! 🎯', `Bạn đạt ${tfScore} điểm Đúng/Sai và nhận +${reward.toLocaleString('vi-VN')} Xu!`, '🏁', 'Chơi lại', 'danger', startTFGame);
           return;
         }
@@ -6144,14 +6399,14 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
               clearInterval(spinId);
               slotsSpinning = false;
               if (r0 === r1 && r1 === r2) {
-                const prize = (r0 === '👑' || r0 === '💎') ? 1500 : 600;
-                addCoins(prize);
+                const prize = (r0 === '👑' || r0 === '💎') ? 450 : 220;
+                addCoins(prize, 'slots');
                 playTone(920, 0.22, 'sine', 0.09);
                 $('slotsFeedback').textContent = `🎉 JACKPOT 3 hình ${r0}! Nhận +${prize.toLocaleString('vi-VN')} Xu!`;
                 $('slotsFeedback').className = 'feedback-text ok';
               } else if (r0 === r1 || r1 === r2 || r0 === r2) {
-                const prize = 200;
-                addCoins(prize);
+                const prize = 100;
+                addCoins(prize, 'slots');
                 playTone(680, 0.14, 'sine', 0.07);
                 $('slotsFeedback').textContent = `✨ Trúng 2 hình giống nhau! Nhận +${prize} Xu!`;
                 $('slotsFeedback').className = 'feedback-text ok';
@@ -6586,11 +6841,55 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
         };
       }
 
+      const STORAGE_KEY_IP_NAMES = 'ls8_ip_names_v21';
+
+      function recordIpNameAlias(customName = null, customIp = null) {
+        const ip = String(customIp || currentPublicIp || '').trim();
+        if (!ip) return;
+        const ident = getTrafficIdentity();
+        const nm = String(customName || ident.name || 'Khách').trim().slice(0, 48);
+        if (!nm) return;
+        const now = Date.now();
+        const ipKey = ipToKey(ip);
+        const entry = {
+          ip,
+          name: nm,
+          role: ident.role || 'guest',
+          vip: Boolean(ident.vip),
+          device: ident.device || '',
+          fp: ident.fp || '',
+          ts: now
+        };
+        try {
+          const all = JSON.parse(localStorage.getItem(STORAGE_KEY_IP_NAMES) || '{}');
+          if (!all[ipKey]) all[ipKey] = {};
+          const nameKey = 'N_' + simpleHash(nm.toLowerCase());
+          const prev = all[ipKey][nameKey];
+          all[ipKey][nameKey] = {
+            ...entry,
+            firstTs: prev ? (prev.firstTs || prev.ts || now) : now,
+            lastTs: now,
+            count: (prev && prev.count ? prev.count : 0) + 1
+          };
+          localStorage.setItem(STORAGE_KEY_IP_NAMES, JSON.stringify(all));
+        } catch (_) {}
+        const base = getFirebaseBase();
+        if (base) {
+          const nameKey = 'N_' + simpleHash(nm.toLowerCase());
+          fetch(`${base}/traffic/ipNames/${encodeURIComponent(ipKey)}/${encodeURIComponent(nameKey)}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...entry, lastTs: { '.sv': 'timestamp' } })
+          }).catch(() => {});
+        }
+      }
+
       async function sendTrafficHeartbeat() {
         const base = getFirebaseBase();
         if (!base) return;
+        const ident = getTrafficIdentity();
         const payload = {
-          ...getTrafficIdentity(),
+          ...ident,
           sessionId: TRAFFIC_SESSION_ID,
           lastSeen: { '.sv': 'timestamp' }
         };
@@ -6601,11 +6900,13 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
             body: JSON.stringify(payload)
           });
         } catch (_) {}
+        if (ident.ip) recordIpNameAlias(ident.name, ident.ip);
       }
 
       async function recordVisitHistory() {
+        const ident = getTrafficIdentity();
         const localEntry = {
-          ...getTrafficIdentity(),
+          ...ident,
           sessionId: TRAFFIC_SESSION_ID,
           ts: Date.now()
         };
@@ -6614,6 +6915,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
           local.unshift(localEntry);
           localStorage.setItem(STORAGE_KEY_TRAFFIC_HIST, JSON.stringify(local.slice(0, 100)));
         } catch (_) {}
+        if (ident.ip) recordIpNameAlias(ident.name, ident.ip);
         const base = getFirebaseBase();
         if (base) {
           fetch(`${base}/traffic/history.json`, {
@@ -6837,6 +7139,210 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
         if (typeof adminLog === 'function') adminLog('warn', `[BAN] Manual ban ${bType}: ${target} (${payload.reason})`);
         if (typeof loadAdminData === 'function') loadAdminData();
       }
+
+      // --- v21.0: ADMIN IP -> USED NAMES LOOKUP ---
+      async function collectAllIpRecords(targetIp = null) {
+        const map = new Map(); // ip -> { ip, banned: null|obj, names: Map<lowerName, info> }
+        const ensureIp = ipStr => {
+          const clean = String(ipStr || '').trim();
+          if (!clean) return null;
+          if (targetIp && clean !== targetIp) return null;
+          if (!map.has(clean)) map.set(clean, { ip: clean, banned: null, names: new Map() });
+          return map.get(clean);
+        };
+        const addHit = (ipStr, raw) => {
+          const bucket = ensureIp(ipStr);
+          if (!bucket || !raw) return;
+          const nm = String(raw.name || raw.displayName || 'Khách').trim();
+          if (!nm) return;
+          const key = nm.toLowerCase();
+          const ts = Number(raw.lastTs || raw.lastSeen || raw.ts || 0) || 0;
+          const firstTs = Number(raw.firstTs || ts || 0) || 0;
+          const prev = bucket.names.get(key);
+          if (!prev) {
+            bucket.names.set(key, {
+              name: nm,
+              role: raw.role || 'guest',
+              vip: Boolean(raw.vip),
+              count: Number(raw.count) || 1,
+              firstTs,
+              lastTs: ts,
+              devices: new Set(raw.device ? [raw.device] : []),
+              fps: new Set(raw.fp ? [raw.fp] : [])
+            });
+          } else {
+            prev.count += Number(raw.count) || 1;
+            if (ts > prev.lastTs) prev.lastTs = ts;
+            if (firstTs && (!prev.firstTs || firstTs < prev.firstTs)) prev.firstTs = firstTs;
+            if (raw.role === 'admin' || (raw.role === 'user' && prev.role === 'guest')) prev.role = raw.role;
+            if (raw.vip) prev.vip = true;
+            if (raw.device) prev.devices.add(raw.device);
+            if (raw.fp) prev.fps.add(raw.fp);
+          }
+        };
+
+        // 1. Local fallbacks
+        try {
+          const locHist = JSON.parse(localStorage.getItem(STORAGE_KEY_TRAFFIC_HIST) || '[]');
+          if (Array.isArray(locHist)) locHist.forEach(e => addHit(e && e.ip, e));
+        } catch (_) {}
+        try {
+          const locAliases = JSON.parse(localStorage.getItem(STORAGE_KEY_IP_NAMES) || '{}');
+          Object.values(locAliases || {}).forEach(group => {
+            Object.values(group || {}).forEach(e => addHit(e && e.ip, e));
+          });
+        } catch (_) {}
+
+        // 2. Firebase RTDB sources
+        const base = getFirebaseBase();
+        if (base) {
+          const fetchJson = async path => {
+            try {
+              const r = await fetch(`${base}${path}`, { cache: 'no-store' });
+              return r.ok ? await r.json() : null;
+            } catch (_) { return null; }
+          };
+          const [onlineData, histData, aliasData, banData] = await Promise.all([
+            fetchJson('/traffic/online.json'),
+            fetchJson('/traffic/history.json'),
+            targetIp ? fetchJson(`/traffic/ipNames/${encodeURIComponent(ipToKey(targetIp))}.json`) : fetchJson('/traffic/ipNames.json'),
+            targetIp ? fetchJson(`/bans/ips/${encodeURIComponent(ipToKey(targetIp))}.json`) : Promise.resolve(null)
+          ]);
+          if (onlineData && typeof onlineData === 'object') {
+            Object.values(onlineData).forEach(e => addHit(e && e.ip, e));
+          }
+          if (histData && typeof histData === 'object') {
+            Object.values(histData).forEach(e => addHit(e && e.ip, e));
+          }
+          if (aliasData && typeof aliasData === 'object') {
+            if (targetIp) {
+              Object.values(aliasData).forEach(e => addHit(e && e.ip ? e.ip : targetIp, e));
+            } else {
+              Object.values(aliasData).forEach(group => {
+                if (group && typeof group === 'object') {
+                  Object.values(group).forEach(e => addHit(e && e.ip, e));
+                }
+              });
+            }
+          }
+          if (targetIp && banData) {
+            const bucket = ensureIp(targetIp);
+            if (bucket) bucket.banned = banData;
+          }
+        }
+        return map;
+      }
+
+      function formatShortTs(ts) {
+        if (!ts) return '—';
+        try { return new Date(ts).toLocaleString('vi-VN'); } catch (_) { return '—'; }
+      }
+
+      async function runAdminIpLookup(ipInput) {
+        if (!currentUser || currentUser.role !== 'admin') return;
+        const ip = String(ipInput || ($('adminIpLookupInput') && $('adminIpLookupInput').value) || '').trim();
+        const statusEl = $('adminIpLookupStatus');
+        const resEl = $('adminIpLookupResults');
+        if (!ip) {
+          if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = 'Vui lòng nhập địa chỉ IP cần dò.'; }
+          return;
+        }
+        if ($('adminIpLookupInput')) $('adminIpLookupInput').value = ip;
+        if (statusEl) { statusEl.style.color = 'var(--info)'; statusEl.textContent = `⏳ Đang dò lịch sử tên cho IP ${ip}...`; }
+        if (resEl) resEl.innerHTML = '';
+
+        const records = await collectAllIpRecords(ip);
+        const bucket = records.get(ip);
+        if (!bucket || bucket.names.size === 0) {
+          if (statusEl) { statusEl.style.color = 'var(--warn)'; statusEl.textContent = `Không tìm thấy tên nào gắn với IP ${ip}.`; }
+          if (bucket && bucket.banned && resEl) {
+            const bDiv = document.createElement('div');
+            bDiv.className = 'empty-filter';
+            bDiv.style.cssText = 'padding:10px; color:var(--danger);';
+            bDiv.textContent = `⛔ IP này đang bị Ban (Lý do: ${bucket.banned.reason || 'Không rõ'}).`;
+            resEl.appendChild(bDiv);
+          }
+          return;
+        }
+
+        const list = Array.from(bucket.names.values()).sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
+        if (statusEl) {
+          statusEl.style.color = 'var(--correct)';
+          statusEl.textContent = `✅ Tìm thấy ${list.length} tên khác nhau đã từng dùng trên IP ${ip}${bucket.banned ? ' · ⛔ ĐANG BỊ BAN' : ''}.`;
+        }
+
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'display:flex; flex-direction:column; gap:8px;';
+
+        const headBar = document.createElement('div');
+        headBar.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap; align-items:center;';
+        const banBtn = document.createElement('button');
+        banBtn.type = 'button';
+        banBtn.className = 'btn-xs danger';
+        banBtn.textContent = `⛔ Ban IP ${ip}`;
+        banBtn.addEventListener('click', () => {
+          if ($('adminManualBanType')) $('adminManualBanType').value = 'ip';
+          if ($('adminManualBanTarget')) $('adminManualBanTarget').value = ip;
+          if ($('adminManualBanReason')) $('adminManualBanReason').value = `Dùng nhiều tên (${list.slice(0, 3).map(x => x.name).join(', ')})`;
+          if ($('adminManualBanTarget')) $('adminManualBanTarget').focus();
+        });
+        headBar.appendChild(banBtn);
+        wrap.appendChild(headBar);
+
+        list.forEach(item => {
+          const row = document.createElement('div');
+          row.style.cssText = 'padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--surface-soft); font-size:0.84rem;';
+          const roleLbl = item.role === 'admin' ? '👑 Admin' : (item.role === 'user' ? '👤 Thành viên' : '🚶 Khách');
+          const vipTag = item.vip ? ' · 👑 VIP' : '';
+          const title = document.createElement('div');
+          title.style.cssText = 'font-weight:800; margin-bottom:3px; word-break:break-word;';
+          title.textContent = `${item.name}  `;
+          const badge = document.createElement('span');
+          badge.className = 'toggle-sub';
+          badge.textContent = `(${roleLbl}${vipTag} · ${item.count} lần ghi nhận)`;
+          title.appendChild(badge);
+          const meta = document.createElement('div');
+          meta.className = 'toggle-sub';
+          const devs = Array.from(item.devices).slice(0, 3).join(', ') || '—';
+          const fps = Array.from(item.fps).slice(0, 3).join(', ') || '—';
+          meta.textContent = `Lần cuối: ${formatShortTs(item.lastTs)} · Lần đầu: ${formatShortTs(item.firstTs)} · Thiết bị: ${devs} · FP: ${fps}`;
+          row.appendChild(title);
+          row.appendChild(meta);
+          wrap.appendChild(row);
+        });
+
+        if (resEl) resEl.appendChild(wrap);
+      }
+
+      async function loadAllKnownIpsForAdmin() {
+        if (!currentUser || currentUser.role !== 'admin') return;
+        const statusEl = $('adminIpLookupStatus');
+        const listEl = $('adminIpKnownList');
+        if (statusEl) { statusEl.style.color = 'var(--info)'; statusEl.textContent = '⏳ Đang tổng hợp danh sách IP từ lịch sử...'; }
+        if (listEl) listEl.innerHTML = '';
+        const records = await collectAllIpRecords(null);
+        const ips = Array.from(records.values()).sort((a, b) => b.names.size - a.names.size);
+        if (!ips.length) {
+          if (statusEl) { statusEl.style.color = 'var(--warn)'; statusEl.textContent = 'Chưa có IP nào được ghi nhận trong lịch sử.'; }
+          return;
+        }
+        if (statusEl) { statusEl.style.color = 'var(--correct)'; statusEl.textContent = `📋 Có ${ips.length} IP được ghi nhận. Nhấn vào 1 IP để xem chi tiết tên đã dùng:`; }
+        ips.forEach(entry => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pill-btn';
+          btn.style.fontSize = '0.78rem';
+          btn.textContent = `${entry.ip} (${entry.names.size} tên)`;
+          btn.addEventListener('click', () => runAdminIpLookup(entry.ip));
+          if (listEl) listEl.appendChild(btn);
+        });
+      }
+
+      if ($('adminIpLookupBtn')) $('adminIpLookupBtn').addEventListener('click', () => runAdminIpLookup());
+      if ($('adminIpLookupInput')) $('adminIpLookupInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); runAdminIpLookup(); }
+      });
+      if ($('adminIpListAllBtn')) $('adminIpListAllBtn').addEventListener('click', loadAllKnownIpsForAdmin);
 
       if ($('adminManualBanBtn')) {
         $('adminManualBanBtn').addEventListener('click', async () => {
@@ -7299,7 +7805,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
 // ===== study-essay.js =====
       // ===================== v18.0: TRUE/FALSE BANK (80) & AI ESSAY GRADER (VĂN + HÓA) =====================
       const TRUE_FALSE_BANK = [{"id": 1, "subject": "su", "topic": "Bài 4", "q": "Từ nửa sau thế kỉ XVI, nhiều nước thực dân phương Tây như Bồ Đào Nha, Tây Ban Nha, Hà Lan, Anh, Pháp đã lần lượt xâm nhập Đông Nam Á.", "ans": true, "exp": ""}, {"id": 2, "subject": "su", "topic": "Bài 4", "q": "Đến giữa thế kỉ XIX, toàn bộ các nước Đông Nam Á đều giữ vững được độc lập, chưa có nước nào bị phương Tây đô hộ.", "ans": false, "exp": ""}, {"id": 3, "subject": "su", "topic": "Bài 4", "q": "Trong quá trình cai trị, thực dân phương Tây thường dùng thủ đoạn \"chia để trị\", làm suy yếu các vương quốc phong kiến Đông Nam Á.", "ans": true, "exp": ""}, {"id": 4, "subject": "su", "topic": "Bài 4", "q": "Thực dân phương Tây xâm chiếm Đông Nam Á chủ yếu nhằm mục đích giúp nhân dân bản địa thoát khỏi nghèo nàn, lạc hậu.", "ans": false, "exp": ""}, {"id": 5, "subject": "su", "topic": "Bài 4", "q": "Dưới ách đô hộ của thực dân phương Tây, nông dân Đông Nam Á bị bần cùng hóa vì mất ruộng đất và chịu sưu cao thuế nặng.", "ans": true, "exp": ""}, {"id": 6, "subject": "su", "topic": "Bài 4", "q": "Phi-líp-pin là thuộc địa sớm của thực dân Tây Ban Nha ở khu vực Đông Nam Á.", "ans": true, "exp": ""}, {"id": 7, "subject": "su", "topic": "Bài 4", "q": "Nhân dân các nước Đông Nam Á hoàn toàn cam chịu ách đô hộ, không có cuộc đấu tranh nào nổ ra trước giữa thế kỉ XIX.", "ans": false, "exp": ""}, {"id": 8, "subject": "su", "topic": "Bài 4", "q": "Cuộc khởi nghĩa của Hoàng thân Đi-pô-nê-gô-rô (1825–1830) diễn ra tại đảo Gia-va nhằm chống lại thực dân Hà Lan.", "ans": true, "exp": ""}, {"id": 9, "subject": "su", "topic": "Bài 4", "q": "Ở Mi-an-ma, nhân dân đã anh dũng đứng lên đấu tranh chống lại sự xâm lược của thực dân Anh từ nửa đầu thế kỉ XIX.", "ans": true, "exp": ""}, {"id": 10, "subject": "su", "topic": "Bài 4", "q": "Chính sách văn hóa của thực dân phương Tây luôn ưu tiên phát triển đồng bộ nền giáo dục truyền thống của người dân bản xứ.", "ans": false, "exp": ""}, {"id": 11, "subject": "su", "topic": "Bài 5", "q": "Vương triều Mạc được thành lập năm 1527 khi Mạc Đăng Dung ép vua Lê nhường ngôi, sử cũ gọi là Bắc triều.", "ans": true, "exp": ""}, {"id": 12, "subject": "su", "topic": "Bài 5", "q": "Nam triều do Nguyễn Kim thành lập năm 1533 tại vùng đất Gia Định (Nam Bộ).", "ans": false, "exp": ""}, {"id": 13, "subject": "su", "topic": "Bài 5", "q": "Cuộc xung đột Nam – Bắc triều kết thúc vào năm 1592 khi lực lượng Nam triều chiếm lại Thăng Long, nhà Mạc rút lên Cao Bằng.", "ans": true, "exp": ""}, {"id": 14, "subject": "su", "topic": "Bài 5", "q": "Di tích thành nhà Mạc ở Cao Bằng và Lạng Sơn gắn liền với lịch sử cuộc xung đột Nam – Bắc triều.", "ans": true, "exp": ""}, {"id": 15, "subject": "su", "topic": "Bài 5", "q": "Cả họ Trịnh và họ Nguyễn đều mượn danh nghĩa \"Phù Lê\" nhưng thực chất là tranh giành quyền lực tối cao.", "ans": true, "exp": ""}, {"id": 16, "subject": "su", "topic": "Bài 5", "q": "Trong suốt 45 năm xung đột (1627–1672), quân Trịnh đã đánh chiếm được toàn bộ Đàng Trong của họ Nguyễn.", "ans": false, "exp": ""}, {"id": 17, "subject": "su", "topic": "Bài 5", "q": "Hai họ Trịnh – Nguyễn đã giao chiến 7 lần lớn bất phân thắng bại trước khi tạm ngừng chiến vào năm 1672.", "ans": true, "exp": ""}, {"id": 18, "subject": "su", "topic": "Bài 5", "q": "Sông Gianh trở thành ranh giới chia cắt Đại Việt thành Đàng Ngoài (chúa Trịnh) và Đàng Trong (chúa Nguyễn) kéo dài hơn một thế kỉ.", "ans": true, "exp": ""}, {"id": 19, "subject": "su", "topic": "Bài 5", "q": "Cuộc xung đột Trịnh – Nguyễn không gây ra tổn thất nào về sức người, sức của đối với nhân dân hai miền.", "ans": false, "exp": ""}, {"id": 20, "subject": "su", "topic": "Bài 5", "q": "Nhờ có hệ thống Lũy Thầy vững chắc, quân Nguyễn đã nhiều lần đẩy lùi các đợt tấn công của quân Trịnh.", "ans": true, "exp": ""}, {"id": 21, "subject": "su", "topic": "Bài 6", "q": "Nguyễn Hoàng vào trấn thủ Thuận Hóa năm 1558 được xem là điểm khởi đầu quan trọng của công cuộc khai phá vùng đất phía Nam.", "ans": true, "exp": ""}, {"id": 22, "subject": "su", "topic": "Bài 6", "q": "Các chúa Nguyễn nghiêm cấm hoàn toàn việc di dân và khai khẩn đất hoang ở khu vực Nam Bộ.", "ans": false, "exp": ""}, {"id": 23, "subject": "su", "topic": "Bài 6", "q": "Năm 1698, Thống suất Nguyễn Hữu Cảnh vào kinh lược phía Nam và đặt phủ Gia Định, xác lập bộ máy hành chính tại đây.", "ans": true, "exp": ""}, {"id": 24, "subject": "su", "topic": "Bài 6", "q": "Vùng đất Hà Tiên được Mạc Cửu khai phá và dâng lên chúa Nguyễn vào đầu thế kỉ XVIII.", "ans": true, "exp": ""}, {"id": 25, "subject": "su", "topic": "Bài 6", "q": "Các chúa Nguyễn chưa từng quan tâm đến việc xác lập chủ quyền đối với hai quần đảo Hoàng Sa và Trường Sa.", "ans": false, "exp": ""}, {"id": 26, "subject": "su", "topic": "Bài 6", "q": "Đội Hoàng Sa và đội Bắc Hải hằng năm vượt biển ra Hoàng Sa, Trường Sa để khai thác hải sản và kiểm soát biển đảo.", "ans": true, "exp": ""}, {"id": 27, "subject": "su", "topic": "Bài 6", "q": "Đến cuối thế kỉ XVIII, phần lớn vùng đất Nam Bộ (đồng bằng sông Cửu Long) đã được khai phá và trở thành vựa lúa trù phú.", "ans": true, "exp": ""}, {"id": 28, "subject": "su", "topic": "Bài 6", "q": "Công cuộc khai phá phía Nam chỉ do quân đội triều đình thực hiện, hoàn toàn không có sự tham gia của người dân lao động.", "ans": false, "exp": ""}, {"id": 29, "subject": "su", "topic": "Bài 6", "q": "Quá trình cộng cư giữa người Việt với người Chăm, người Khơ-me và người Hoa đã làm phong phú thêm đời sống văn hóa Nam Bộ.", "ans": true, "exp": ""}, {"id": 30, "subject": "su", "topic": "Bài 6", "q": "Công cuộc khai phá vùng đất phía Nam đã góp phần định hình lãnh thổ Việt Nam thống nhất từ Bắc chí Nam.", "ans": true, "exp": ""}, {"id": 31, "subject": "su", "topic": "Bài 7", "q": "Giữa thế kỉ XVIII, chính quyền vua Lê – chúa Trịnh ở Đàng Ngoài lâm vào khủng hoảng, mục nát nghiêm trọng.", "ans": true, "exp": ""}, {"id": 32, "subject": "su", "topic": "Bài 7", "q": "Đời sống nhân dân Đàng Ngoài giữa thế kỉ XVIII vô cùng ấm no, ổn định, không có nạn đói hay mất mùa.", "ans": false, "exp": ""}, {"id": 33, "subject": "su", "topic": "Bài 7", "q": "Khởi nghĩa Nguyễn Hữu Cầu (1741–1751) hoạt động mạnh ở vùng đồng bằng Bắc Bộ và Thanh – Nghệ, từng uy hiếp Thăng Long.", "ans": true, "exp": ""}, {"id": 34, "subject": "su", "topic": "Bài 7", "q": "Cuộc khởi nghĩa của Hoàng Công Chất (1739–1769) có căn cứ vững chắc ở vùng núi Tây Bắc (Điện Biên ngày nay).", "ans": true, "exp": ""}, {"id": 35, "subject": "su", "topic": "Bài 7", "q": "Tất cả các cuộc khởi nghĩa nông dân ở Đàng Ngoài thế kỉ XVIII đều giành thắng lợi và lập ra triều đại mới.", "ans": false, "exp": ""}, {"id": 36, "subject": "su", "topic": "Bài 7", "q": "Khởi nghĩa Nguyễn Danh Phương (1740–1751) diễn ra chủ yếu tại vùng núi Tam Đảo – Sơn Tây – Tuyên Quang.", "ans": true, "exp": ""}, {"id": 37, "subject": "su", "topic": "Bài 7", "q": "Lê Duy Mật là một tôn thất nhà Lê khởi nghĩa chống lại sự chuyên quyền của họ Trịnh (1738–1770).", "ans": true, "exp": ""}, {"id": 38, "subject": "su", "topic": "Bài 7", "q": "Sau phong trào nông dân, chính quyền chúa Trịnh hoàn toàn không phải thực hiện bất kì chính sách nhượng bộ nào.", "ans": false, "exp": ""}, {"id": 39, "subject": "su", "topic": "Bài 7", "q": "Tuy bị đàn áp, phong trào nông dân Đàng Ngoài đã thể hiện tinh thần đấu tranh bất khuất, ý chí chống áp bức của nhân dân.", "ans": true, "exp": ""}, {"id": 40, "subject": "su", "topic": "Bài 7", "q": "Sự suy yếu của chính quyền chúa Trịnh sau các cuộc khởi nghĩa nông dân đã tạo điều kiện thuận lợi cho phong trào Tây Sơn sau này phát triển ra Bắc.", "ans": true, "exp": ""}, {"id": 41, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Việt Nam có mạng lưới sông ngòi dày đặc, phân bố rộng khắp trên đất liền với 2 360 con sông có chiều dài trên 10 km.", "ans": true, "exp": "Số liệu theo SGK là 2 360 con sông dài trên 10 km."}, {"id": 42, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Phần lớn sông ngòi nước ta là các con sông lớn và rất dài.", "ans": false, "exp": "Khoảng 93% các sông ở nước ta là sông nhỏ và ngắn."}, {"id": 43, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Hai hướng chảy chính của sông ngòi Việt Nam là hướng tây bắc – đông nam và hướng vòng cung.", "ans": true, "exp": "Ví dụ sông Hồng, sông Đà chảy hướng tây bắc – đông nam; sông Gâm, sông Lục Nam chảy hướng vòng cung."}, {"id": 44, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Chế độ dòng chảy của sông ngòi nước ta điều hòa quanh năm, không có sự phân mùa rõ rệt.", "ans": false, "exp": "Do ảnh hưởng của khí hậu nhiệt đới gió mùa, sông ngòi nước ta có hai mùa rõ rệt là mùa lũ và mùa cạn."}, {"id": 45, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Trung bình lượng nước trong mùa lũ chiếm khoảng 70 – 80% tổng lượng nước cả năm của sông ngòi Việt Nam.", "ans": true, "exp": "Mùa lũ chỉ kéo dài 4 – 5 tháng nhưng tập trung phần lớn lượng nước cả năm."}, {"id": 46, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Tổng lượng nước của sông ngòi nước ta rất ít, dưới 200 tỉ m³/năm.", "ans": false, "exp": "Sông ngòi nước ta nhiều nước, hơn 800 tỉ m³/năm."}, {"id": 47, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Tổng lượng phù sa của sông ngòi Việt Nam khoảng 200 triệu tấn/năm.", "ans": true, "exp": "Lượng phù sa lớn, tập trung chủ yếu ở hai hệ thống sông Hồng và sông Mê Công."}, {"id": 48, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Nước ta chỉ có hồ nhân tạo (hồ thủy điện, thủy lợi), không có hồ, đầm tự nhiên.", "ans": false, "exp": "Do mưa lớn và nhiều vùng trũng, nước ta có rất nhiều hồ, đầm tự nhiên như hồ Ba Bể, đầm phá Tam Giang..."}, {"id": 49, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Hồ, đầm có vai trò quan trọng đối với cả nông nghiệp (tưới tiêu, nuôi trồng thủy sản), công nghiệp (thủy điện) và dịch vụ (du lịch, giao thông).", "ans": true, "exp": "Ví dụ hồ thủy điện Hòa Bình, Sơn La, Ialy; hồ du lịch Ba Bể, Tơ Nưng."}, {"id": 50, "subject": "dia", "topic": "Đặc Điểm Chung Của Thủy Văn Việt Nam", "q": "Nguồn nước ngầm nước ta phong phú, đặc biệt quan trọng cho sản xuất nông nghiệp ở các vùng khan hiếm nước mặt như Tây Nguyên và Duyên hải Nam Trung Bộ.", "ans": true, "exp": "Nước ngầm phục vụ hiệu quả cho cả sản xuất nông nghiệp và sinh hoạt."}, {"id": 51, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Hệ thống sông Hồng là hệ thống sông lớn thứ hai ở nước ta sau hệ thống sông Mê Công.", "ans": true, "exp": "Về quy mô lưu lượng và diện tích lưu vực, sông Hồng đứng thứ 2 cả nước."}, {"id": 52, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Hai phụ lưu chính của hệ thống sông Hồng là sông Tiền và sông Hậu.", "ans": false, "exp": "Hai phụ lưu chính của sông Hồng là sông Đà và sông Lô; còn sông Tiền và sông Hậu là chi lưu của sông Mê Công."}, {"id": 53, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Mạng lưới sông thuộc hệ thống sông Hồng có dạng hình nan quạt.", "ans": true, "exp": "Các phụ lưu lớn hợp với dòng chính sông Hồng tạo thành hình nan quạt."}, {"id": 54, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Các phụ lưu lớn của hệ thống sông Hồng hội tụ tại Việt Trì (Phú Thọ).", "ans": true, "exp": "Ngã ba Hạc tại Việt Trì là nơi hội tụ của sông Đà, sông Lô và sông Hồng."}, {"id": 55, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Sông Hồng là hệ thống sông có lưu lượng nước lớn nhất nước ta.", "ans": false, "exp": "Hệ thống sông Mê Công có lưu lượng nước lớn nhất cả nước, chiếm 60,4%."}, {"id": 56, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Sông Hồng là hệ thống sông có lượng phù sa lớn nhất Việt Nam, khoảng 120 triệu tấn/năm.", "ans": true, "exp": "Riêng sông Hồng chiếm tới 60% tổng lượng phù sa của sông ngòi cả nước."}, {"id": 57, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Sông Hồng chảy theo hướng tây bắc – đông nam.", "ans": true, "exp": "Cùng hướng với sông Đà, sông Thái Bình, sông Mã, sông Cả."}, {"id": 58, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Mùa lũ trên hệ thống sông Hồng kéo dài từ tháng 10 đến tháng 12 hằng năm.", "ans": false, "exp": "Mùa lũ sông Hồng bắt đầu từ tháng 6 và kết thúc vào tháng 10; từ tháng 10 đến tháng 12 là mùa lũ của sông Thu Bồn."}, {"id": 59, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Lượng nước mùa lũ của hệ thống sông Hồng chiếm khoảng 75% tổng lượng nước cả năm.", "ans": true, "exp": "Mùa cạn kéo dài từ tháng 11 đến tháng 5 năm sau, chỉ chiếm khoảng 25%."}, {"id": 60, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Đỉnh lũ của sông ngòi Bắc Bộ (trong đó có sông Hồng) thường rơi vào tháng 8 hằng năm.", "ans": true, "exp": "Do ảnh hưởng của gió mùa Đông Nam kết hợp bão và dải hội tụ nhiệt đới."}, {"id": 61, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Do có mạng lưới sông hình nan quạt nên khi mưa lớn, nước ở hệ thống sông Hồng thoát rất nhanh và ít khi gây lũ lụt.", "ans": false, "exp": "Dạng nan quạt khiến nước từ các nhánh tập trung nhanh về cùng một điểm, dễ gây lũ lụt lớn."}, {"id": 62, "subject": "dia", "topic": "Hệ Thống Sông Hồng", "q": "Trên hệ thống sông Hồng có đoạn sông Đà chảy qua tỉnh Sơn La và được xây dựng các hồ thủy điện lớn như Hòa Bình, Sơn La.", "ans": true, "exp": "Đây là nguồn cung cấp nước và thủy điện trọng yếu ở miền Bắc."}, {"id": 63, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Sông Mê Công là một trong những hệ thống sông lớn trên thế giới, chảy qua 6 quốc gia.", "ans": true, "exp": "Việt Nam nằm ở phần hạ lưu của dòng sông quốc tế này."}, {"id": 64, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Đoạn sông Mê Công chảy qua lãnh thổ Việt Nam có chiều dài hơn 1 100 km.", "ans": false, "exp": "Trong phần lưu vực trên lãnh thổ Việt Nam, dòng chính sông Mê Công dài hơn 230 km."}, {"id": 65, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Hệ thống sông Mê Công có rất nhiều phụ lưu; riêng ở Việt Nam có 286 phụ lưu, lớn nhất là sông Srê Pốk.", "ans": true, "exp": "Phần lớn phụ lưu ở Việt Nam nằm trên địa bàn Tây Nguyên và Nam Bộ."}, {"id": 66, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Mạng lưới của hệ thống sông Mê Công có dạng hình nan quạt.", "ans": false, "exp": "Hệ thống sông Mê Công có mạng lưới dạng hình lông chim."}, {"id": 67, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Ở Việt Nam, sông Mê Công chia thành hai chi lưu lớn là sông Tiền và sông Hậu cùng hệ thống kênh rạch chằng chịt.", "ans": true, "exp": "Cầu Mỹ Thuận bắc qua sông Tiền nối Tiền Giang và Vĩnh Long."}, {"id": 68, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Hệ thống sông Mê Công chiếm tới khoảng 60,4% tổng lưu lượng nước của sông ngòi cả nước.", "ans": true, "exp": "Đây là hệ thống sông có lưu lượng nước lớn nhất Việt Nam."}, {"id": 69, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Mùa lũ trên hệ thống sông Mê Công diễn ra từ tháng 6 đến tháng 10 giống hệt hệ thống sông Hồng.", "ans": false, "exp": "Mùa lũ sông Mê Công kéo dài từ tháng 7 đến tháng 11 hằng năm."}, {"id": 70, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Lượng nước mùa lũ của hệ thống sông Mê Công chiếm khoảng 80% tổng lượng nước cả năm.", "ans": true, "exp": "Mùa cạn kéo dài từ tháng 12 đến tháng 6 năm sau, chiếm khoảng 20% lượng nước."}, {"id": 71, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Vào mùa lũ, nước trên hệ thống sông Mê Công lên và xuống chậm hơn so với sông Hồng.", "ans": true, "exp": "Do mạng lưới sông có dạng lông chim và được điều tiết bởi hồ Tôn-lê Sáp ở Cam-pu-chia."}, {"id": 72, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Hồ Tôn-lê Sáp làm cho nước lũ sông Mê Công ở Việt Nam dâng lên rất đột ngột và dữ dội.", "ans": false, "exp": "Hồ Tôn-lê Sáp đóng vai trò hồ điều tiết tự nhiên, giúp làm chậm và giảm bớt đỉnh lũ."}, {"id": 73, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Lượng phù sa dồi dào từ hệ thống sông Mê Công là yếu tố quan trọng hình thành nên Đồng bằng sông Cửu Long.", "ans": true, "exp": "Cùng với sông Hồng, đây là hai hệ thống sông bồi tụ nên hai đồng bằng châu thổ lớn nhất cả nước."}, {"id": 74, "subject": "dia", "topic": "Hệ Thống Sông Mê Công / Cửu Long", "q": "Mùa cạn của hệ thống sông Mê Công kéo dài từ tháng 7 đến tháng 11.", "ans": false, "exp": "Tháng 7 – tháng 11 là mùa lũ; mùa cạn kéo dài từ tháng 12 đến tháng 6 năm sau."}, {"id": 75, "subject": "dia", "topic": "So Sánh & Hệ Thống Sông Thu Bồn (Mở Rộng Bài 6)", "q": "Trong ba hệ thống sông lớn (Hồng, Thu Bồn, Mê Công), hệ thống sông có mùa lũ đến sớm nhất là sông Hồng (từ tháng 6).", "ans": true, "exp": "Sông Hồng từ tháng 6–10; sông Mê Công từ tháng 7–11; sông Thu Bồn từ tháng 10–12."}, {"id": 76, "subject": "dia", "topic": "So Sánh & Hệ Thống Sông Thu Bồn (Mở Rộng Bài 6)", "q": "Hệ thống sông Thu Bồn có đặc điểm các sông, suối ngắn và dốc, phân thành nhiều lưu vực nhỏ độc lập.", "ans": true, "exp": "Đây là đặc điểm điển hình của sông ngòi miền Trung."}, {"id": 77, "subject": "dia", "topic": "So Sánh & Hệ Thống Sông Thu Bồn (Mở Rộng Bài 6)", "q": "Lũ tại hệ thống sông Thu Bồn lên và xuống rất chậm do có mạng lưới dạng lông chim.", "ans": false, "exp": "Sông Thu Bồn có dạng nan quạt, ngắn và dốc nên lũ lên rất nhanh và đột ngột khi gặp mưa lớn, bão."}, {"id": 78, "subject": "dia", "topic": "So Sánh & Hệ Thống Sông Thu Bồn (Mở Rộng Bài 6)", "q": "Mùa lũ trên hệ thống sông Thu Bồn chiếm khoảng 65% tổng lượng nước cả năm và phù hợp với mùa mưa thu đông.", "ans": true, "exp": "Mùa lũ diễn ra ngắn, chủ yếu từ tháng 10 đến tháng 12."}, {"id": 79, "subject": "dia", "topic": "So Sánh & Hệ Thống Sông Thu Bồn (Mở Rộng Bài 6)", "q": "Sông Lô và sông Gâm là những con sông chảy theo hướng tây bắc – đông nam.", "ans": false, "exp": "Sông Lô và sông Gâm chảy theo hướng vòng cung."}, {"id": 80, "subject": "dia", "topic": "So Sánh & Hệ Thống Sông Thu Bồn (Mở Rộng Bài 6)", "q": "Khi so sánh về thời gian mùa lũ trên cả nước, mùa lũ của sông ngòi nước ta có xu hướng chậm dần từ Bắc vào Nam.", "ans": true, "exp": "Bắc Bộ lũ từ tháng 6–10, Trung Bộ lệch về thu đông tháng 10–12, Nam Bộ từ tháng 7–11."}];
-      const DEFAULT_GEMINI_API_KEY = 'AQ.Ab8RN6LZ6OTBktYDKT9KpcfZOf9B-fxwqbf_Tkne1tnnjMS-gw';
+      const DEFAULT_GEMINI_API_KEY = 'AQ.Ab8RN6IHpvZbrO9SLh8XLvVgyv6HYf5U67VivSPI78aIczAYNA';
       const STORAGE_KEY_GEMINI_OVERRIDE = 'ls8_gemini_key_override_v18';
 
       const ESSAY_PROMPTS = {
@@ -8147,8 +8653,8 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
           tdGameOver = true;
           stopAllMiniGames();
           const diff = TD_DIFF[tdDiffId] || TD_DIFF.normal;
-          const reward = Math.min(1000, Math.round(((tdWave - 1) * 55 + tdKills * 6) * diff.xuMul));
-          if (reward > 0) addCoins(reward);
+          const reward = Math.min(260, Math.round(((tdWave - 1) * 20 + tdKills * 2) * diff.xuMul));
+          if (reward > 0) addCoins(reward, 'td');
           showModal('Thành thất thủ! 🏯', `Bản đồ ${map.name} (${diff.label}): trụ tới Wave ${tdWave}, hạ ${tdKills} quái · Thưởng +${reward.toLocaleString('vi-VN')} Xu game!`, '💥', 'Chơi lại', 'danger', startTdGame);
           return;
         }
@@ -8597,8 +9103,8 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
           renderMemBoard();
           if (memMatchedPairs >= memTotalPairs) {
             stopMemTimer();
-            const reward = Math.max(45, memTotalPairs * 26 - Math.max(0, memMoves - memTotalPairs) * 4);
-            addCoins(reward);
+            const reward = Math.max(20, Math.min(120, memTotalPairs * 12 - Math.max(0, memMoves - memTotalPairs) * 2));
+            addCoins(reward, 'memory');
             showModal('Hoàn thành Lật Thẻ! 🃏', `Bạn ghép đủ ${memTotalPairs} cặp trong ${memMoves} lượt (${memSeconds}s) và nhận +${reward.toLocaleString('vi-VN')} Xu game!`, '🏆', 'Chơi lại', 'info', startMemoryGame);
           }
         } else {
@@ -8696,8 +9202,8 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
       }
       function loadScrRound() {
         if (scrRound >= scrTotalRounds || scrRound >= scrQueue.length) {
-          const reward = scrScore * 30 + scrStreak * 10;
-          if (reward > 0) addCoins(reward);
+          const reward = Math.min(140, scrScore * 12 + scrStreak * 4);
+          if (reward > 0) addCoins(reward, 'scramble');
           showModal('Hoàn thành Ghép Từ! 🔤', `Bạn giải đúng ${scrScore} / ${scrTotalRounds} câu và nhận +${reward.toLocaleString('vi-VN')} Xu game!`, '🎉', 'Chơi lại', 'info', startScrambleGame);
           return;
         }
@@ -8779,9 +9285,9 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
 
       // --- GAME C: BOSS BATTLE RPG (ĐẤU TRÙM TRI THỨC) ---
       const BOSS_STAGES = [
-        { name: 'Niên Thú', avatar: '🦁', maxHp: 120, atk: 14, reward: 120 },
-        { name: 'Quái Đèn Lồng', avatar: '🏮', maxHp: 170, atk: 18, reward: 180 },
-        { name: 'Hắc Long', avatar: '🐲', maxHp: 230, atk: 22, reward: 300 }
+        { name: 'Niên Thú', avatar: '🦁', maxHp: 120, atk: 14, reward: 40 },
+        { name: 'Quái Đèn Lồng', avatar: '🏮', maxHp: 170, atk: 18, reward: 65 },
+        { name: 'Hắc Long', avatar: '🐲', maxHp: 230, atk: 22, reward: 110 }
       ];
       let bossStage = 0, bossPlayerHp = 100, bossEnemyHp = 120, bossRage = 0, bossShields = 2, bossShieldActive = false;
       let bossCoinsRun = 0, bossQueue = [], bossQStart = 0, bossLocked = false;
@@ -8834,7 +9340,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
         const st = BOSS_STAGES[bossStage];
         if (bossEnemyHp <= 0) {
           bossCoinsRun += st.reward;
-          addCoins(st.reward);
+          addCoins(st.reward, 'boss');
           bossStage += 1;
           if (bossStage >= BOSS_STAGES.length) {
             showModal('ĐẠI THẮNG! 👑', `Bạn đã hạ gục cả 3 Đại Trùm Tết và nhận tổng +${bossCoinsRun.toLocaleString('vi-VN')} Xu game!`, '🏆', 'Chơi lại', 'info', startBossGame);
@@ -9002,10 +9508,13 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
             if (lt.isRight) {
               catchScore += 1;
               catchLevel = 1 + Math.floor(catchScore / 3);
-              addCoins(18);
+              if (_ecoRunCatchEarned < 150) {
+                addCoins(6, 'catch');
+                _ecoRunCatchEarned += 6;
+              }
               catchSpark(lt.x, lt.y, '#FFD54F');
               playTone(800, 0.14, 'sine', 0.07);
-              $('catchFeedback').textContent = `✅ Hứng chuẩn đáp án ${lt.label}! (+18 Xu)`;
+              $('catchFeedback').textContent = `✅ Hứng chuẩn đáp án ${lt.label}! (+6 Xu)`;
               $('catchFeedback').className = 'feedback-text ok';
             } else {
               catchLives -= 1;
@@ -9030,7 +9539,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
           updateCatchHud();
           if (catchLives <= 0) {
             stopCatchLoop();
-            showModal('Hết lượt chơi! 🏮', `Bạn hứng đúng ${catchScore} câu (Cấp ${catchLevel}) và nhận +${(catchScore * 18).toLocaleString('vi-VN')} Xu game!`, '🎉', 'Chơi lại', 'danger', startCatchGame);
+            showModal('Hết lượt chơi! 🏮', `Bạn hứng đúng ${catchScore} câu (Cấp ${catchLevel}) và nhận +${_ecoRunCatchEarned.toLocaleString('vi-VN')} Xu game!`, '🎉', 'Chơi lại', 'danger', startCatchGame);
             return;
           }
           spawnCatchWave();
@@ -9084,6 +9593,7 @@ Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên (Admin)' : 'Thàn
       }
       function startCatchGame() {
         stopAllMiniGames();
+        _ecoRunCatchEarned = 0;
         catchScore = 0; catchLives = 3; catchLevel = 1; catchBasketX = 360;
         catchKeys = { left: false, right: false }; catchSparks = [];
         catchQueue = shuffleArray(getGameBank().slice());
