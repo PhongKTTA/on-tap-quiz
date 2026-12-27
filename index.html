@@ -1284,8 +1284,14 @@
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button id="adminAddLbBtn" class="btn-xs accent" type="button">+ Thêm vào BXH</button>
+            <button id="adminDedupeLbBtn" class="btn-xs warn" type="button">🧹 Dọn trùng BXH Firebase</button>
             <button id="adminClearLocalBtn" class="btn-xs" type="button">Xóa cache BXH máy</button>
           </div>
+          <div id="adminDedupeStatus" class="toggle-sub" style="margin-top:6px; min-height:14px;"></div>
+        </div>
+        <div class="admin-section">
+          <div class="table-title" style="font-size:0.88rem; margin-bottom:8px;">⏳ Lượt chờ duyệt (Nghi vấn / Speedrunner)</div>
+          <div id="adminPendingLbList"><div class="empty-filter" style="padding:10px;">Chưa có lượt chờ duyệt.</div></div>
         </div>
         <div class="admin-section">
           <div class="table-title" style="font-size:0.88rem; margin-bottom:8px;">Danh sách lượt BXH (Firebase)</div>
@@ -1401,7 +1407,7 @@
       <div id="adminTabConsole" class="hidden">
         <div class="admin-section">
           <div class="table-title" style="font-size:0.88rem; margin-bottom:6px;">🤖 Cấu hình Gemini API Key (Online — không lưu trong code)</div>
-          <p class="toggle-sub" style="margin-bottom:8px;">Key được lưu trực tiếp trên Firebase (<code>/config/geminiApiKey</code>), không còn hardcode trong <code>app.js</code>.</p>
+          <p class="toggle-sub" style="margin-bottom:8px;">Key được mã hoá nhẹ khi lưu trên Firebase (<code>/config/geminiApiKey</code>), hoặc dùng <strong>Proxy URL</strong> (Cloudflare Worker / Cloud Function) để ẩn hoàn toàn key khỏi tab Network.</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
             <input id="adminGeminiKeyInput" class="text-input" type="password" placeholder="Dán Gemini API key mới..." style="flex:1; min-width:210px;" autocomplete="off" />
             <button id="adminGeminiKeyToggleBtn" class="btn-xs" type="button" title="Hiện / ẩn key">👁️</button>
@@ -1409,7 +1415,20 @@
             <button id="adminGeminiKeyCheckBtn" class="btn-secondary" type="button" style="width:auto; padding:9px 12px;">🔄 Kiểm tra</button>
             <button id="adminGeminiKeyClearBtn" class="btn-xs danger" type="button">🗑️ Xoá key</button>
           </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+            <input id="adminGeminiProxyInput" class="text-input" type="url" placeholder="URL Proxy ẩn Key (tuỳ chọn, VD: https://your-worker.workers.dev/grade)" style="flex:1; min-width:210px;" autocomplete="off" />
+            <button id="adminGeminiProxySaveBtn" class="btn-secondary" type="button" style="width:auto; padding:9px 12px;">🔗 Lưu Proxy</button>
+          </div>
           <div id="adminGeminiKeyStatus" class="toggle-sub" style="min-height:16px;"></div>
+        </div>
+        <div class="admin-section">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+            <div class="table-title" style="font-size:0.88rem; margin:0;">🔒 Firebase Security Rules (Khuyên dùng)</div>
+            <button id="adminCopyFbRulesBtn" class="btn-xs accent" type="button">📋 Copy Firebase Rules</button>
+          </div>
+          <p class="toggle-sub" style="margin-bottom:6px;">Dán vào <strong>Firebase Console → Realtime Database → Rules</strong> để khoá ghi điểm gian lận, khoá đọc <code>/config</code> và kiểm tra dữ liệu đầu vào.</p>
+          <textarea id="adminFbRulesBox" class="text-input" rows="8" readonly style="font-family:monospace; font-size:0.74rem; line-height:1.35;"></textarea>
+          <div id="adminFbRulesStatus" class="toggle-sub" style="margin-top:4px; min-height:14px;"></div>
         </div>
         <div class="admin-section">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
@@ -1745,6 +1764,23 @@
         <p id="authGoogleNote" class="toggle-sub" style="display:none; color:var(--warn); line-height:1.4;"></p>
         <button id="authContinueGuestBtn" class="btn-secondary" type="button">Bỏ qua, chơi với tư cách Khách</button>
       </form>
+    </div>
+  </div>
+
+  <!-- SKILL VERIFICATION CHALLENGE MODAL (SPEEDRUNNER CHECK) -->
+  <div id="challengeOverlay" class="ac-overlay hidden" role="dialog" aria-modal="true" aria-label="Kiểm chứng kỹ năng">
+    <div class="ac-modal info" style="text-align:left; max-width:520px; width:94%;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <h3 class="ac-title" style="margin:0; font-size:1.08rem;">⚡ Kiểm chứng Kỹ năng</h3>
+        <span id="challengeTimerBadge" class="timer-badge">4.5s</span>
+      </div>
+      <p id="challengeMetaText" class="toggle-sub" style="margin-bottom:10px;">Câu 1 / 4 · Trả lời đúng ≥ 3/4 để nhận huy hiệu ⚡ Verified và ghi thẳng lên BXH.</p>
+      <div id="challengeQuestionText" class="question-text" style="font-size:0.98rem; margin-bottom:10px;"></div>
+      <div id="challengeOptionsList" style="display:flex; flex-direction:column; gap:8px;"></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px;">
+        <span id="challengeStatusText" class="toggle-sub"></span>
+        <button id="challengeSkipBtn" class="btn-xs" type="button">Bỏ qua (Gửi chờ duyệt)</button>
+      </div>
     </div>
   </div>
 
