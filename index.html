@@ -542,6 +542,13 @@
         <div class="mp-grid-2">
           <div class="admin-section" style="margin-bottom: 0;">
             <div class="table-title" style="font-size:0.92rem; margin-bottom:8px;">Tạo phòng mới (Chủ phòng)</div>
+            <label class="section-label" for="mpGameModeSelect" style="margin-bottom:4px;">Chế độ đối kháng</label>
+            <select id="mpGameModeSelect" class="text-input" style="margin-bottom:8px;">
+              <option value="classic">⚔️ Đối kháng Quiz chuẩn (8s/câu)</option>
+              <option value="flash">⚡ Phản Xạ Tia Chớp 30s (MP)</option>
+              <option value="tf">🎯 Đúng Hay Sai Đối Kháng (MP)</option>
+              <option value="tug">🔥 Kéo Co Tri Thức (Độc quyền MP)</option>
+            </select>
             <label class="section-label" for="mpSubjectSelect" style="margin-bottom:4px;">Môn học</label>
             <select id="mpSubjectSelect" class="text-input" style="margin-bottom:8px;">
               <option value="su">📜 Lịch sử (20 câu)</option>
@@ -743,6 +750,12 @@
           <div class="game-card-icon">🏮</div>
           <div class="game-card-title">Hứng Lồng Đèn Đáp Án</div>
           <div class="game-card-desc">Di chuyển giỏ (phím ← → / chuột / chạm) hứng đúng chiếc <strong>lồng đèn mang đáp án</strong> rơi từ trên cao!</div>
+        </button>
+
+        <button id="btnLaunchMpTug" class="game-card" type="button" style="border-color: var(--accent);">
+          <div class="game-card-icon">🔥</div>
+          <div class="game-card-title">Kéo Co Tri Thức <span class="vip-badge">MULTIPLAYER</span></div>
+          <div class="game-card-desc">Minigame <strong>độc quyền Đối kháng</strong>: chia 2 phe Đỏ – Xanh kéo dây realtime bằng câu trả lời đúng! Kèm chế độ <strong>Flash 30s &amp; Đúng/Sai MP</strong>.</div>
         </button>
       </div>
     </section>
@@ -1091,6 +1104,49 @@
       <div class="options-grid" id="bossOptions"></div>
       <div class="quiz-footer">
         <div id="bossFeedback" class="feedback-text">Trả lời đúng để tấn công! Nhanh dưới 4s nổ <strong>CRIT ×1.5</strong>!</div>
+      </div>
+    </section>
+
+    <!-- MULTIPLAYER EXCLUSIVE: KÉO CO TRI THỨC (TUG OF WAR) -->
+    <section id="mpTugScreen" class="card hidden" aria-live="polite">
+      <div class="table-header-row" style="margin-bottom: 10px;">
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <span class="q-counter">🔥 Kéo Co Tri Thức</span>
+          <span id="tugMyTeamBadge" class="hud-pill">Phe Đỏ 🔴</span>
+          <span id="tugRoomBadge" class="hud-pill">Phòng ------</span>
+          <span id="tugMyScorePill" class="hud-pill shield-ok">Lực: 0</span>
+        </div>
+        <div class="timer-badge" id="tugTimerBadge">60.0s</div>
+      </div>
+
+      <div class="tug-arena">
+        <div class="tug-teams-row">
+          <div class="tug-team-box red">
+            <strong>🔴 PHE ĐỎ</strong>
+            <span id="tugRedCount" class="toggle-sub">0 người</span>
+          </div>
+          <div class="tug-pos-label" id="tugPosLabel">0 / 100</div>
+          <div class="tug-team-box blue">
+            <strong>🔵 PHE XANH</strong>
+            <span id="tugBlueCount" class="toggle-sub">0 người</span>
+          </div>
+        </div>
+        <div class="tug-rope-track">
+          <div class="tug-zone-red"></div>
+          <div class="tug-zone-blue"></div>
+          <div class="tug-center-line"></div>
+          <div id="tugKnot" class="tug-knot" style="left:50%;">🚩</div>
+        </div>
+        <div class="toggle-sub" style="text-align:center; margin-top:6px;">
+          Đúng <strong>+15 lực</strong> (nhanh &lt; 3s: <strong>+22 lực</strong>) · Kéo cờ về phía phe mình để thắng!
+        </div>
+      </div>
+
+      <div class="question-text" id="tugQuestionText" style="font-size:1rem; margin:12px 0;"></div>
+      <div class="options-grid" id="tugOptionsList"></div>
+      <div class="quiz-footer" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div id="tugFeedback" class="feedback-text">Sẵn sàng kéo co!</div>
+        <button id="tugLeaveBtn" class="btn-xs" type="button">Rời phòng</button>
       </div>
     </section>
 
