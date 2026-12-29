@@ -61,6 +61,16 @@
     <!-- START SCREEN -->
     <main id="startScreen" class="card">
       <div id="siteAnnounceBanner" class="site-announce-banner hidden"></div>
+      <button id="openClassicEventBtn" class="classic-event-banner" type="button">
+        <div class="classic-event-left">
+          <span class="classic-event-pill">✨ EVENT</span>
+          <div>
+            <div class="classic-event-title">Classic Edition (Bản đầu tiên)</div>
+            <div class="classic-event-sub">Trải nghiệm giao diện gốc khi mới ra mắt · Tính điểm chế độ <strong>Classic</strong> trên BXH!</div>
+          </div>
+        </div>
+        <span class="classic-event-arrow">Chơi ngay →</span>
+      </button>
       <div class="tet-banner" id="tetBanner">
         🌸 Chúc Mừng Năm Mới 2027 · An Khang Thịnh Vượng · Học Tập Đạt Điểm Cao 🌸
       </div>
@@ -1877,6 +1887,19 @@
       <button id="mpTrollRainbowBtn" class="mp-cheat-btn" type="button" style="grid-column: 1 / -1;">🌈 Cầu vồng + Spam chữ troll</button>
     </div>
     <div class="toggle-sub" style="text-align:center;">Chỉ hiển thị khi đã đăng nhập tài khoản <strong>Admin</strong>.</div>
+  </div>
+
+  <!-- CLASSIC EDITION EVENT OVERLAY (ORIGINAL LAUNCH VERSION) -->
+  <div id="classicEventOverlay" class="classic-event-overlay hidden" role="dialog" aria-modal="true" aria-label="Classic Edition Event">
+    <div class="classic-event-topbar">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="classic-event-pill">✨ EVENT</span>
+        <strong style="font-size:0.88rem; color:#2B2924;">Classic Edition — Phiên bản đầu tiên (Lịch sử 8)</strong>
+        <span id="classicEventSyncBadge" style="font-size:0.78rem; color:#4A6B53; font-weight:600;">Tính vào chế độ Classic trên BXH</span>
+      </div>
+      <button id="closeClassicEventBtn" class="classic-event-exit" type="button">← Quay lại bản mới</button>
+    </div>
+    <iframe id="classicEventFrame" class="classic-event-frame" title="Classic Edition — Ôn tập Trắc nghiệm Lịch sử 8"></iframe>
   </div>
 
   <div id="mpTrollFlash" class="mp-troll-flash"></div>
